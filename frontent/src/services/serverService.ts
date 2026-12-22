@@ -1,5 +1,12 @@
 import api from "./api";
-export const demo = import.meta.env.VITE_USE_MOCK === "true";
+export async function serverHealth(signal: AbortSignal) {
+  const { data } = await api.get<{ success: boolean }>("/health", {
+    signal,
+    timeout: 10000,
+  });
+  if (data?.success !== true) throw Error("Invalid health response");
+}
+
 export interface ServerInfo {
   publicIp: string;
   country: string;
@@ -7,15 +14,6 @@ export interface ServerInfo {
   region: string;
 }
 export async function serverInfo(signal: AbortSignal): Promise<ServerInfo> {
-  if (demo) {
-    await new Promise((resolve) => setTimeout(resolve, 550));
-    return {
-      publicIp: "203.0.113.10",
-      country: "India",
-      countryCode: "IN",
-      region: "Mumbai",
-    };
-  }
   const { data } = await api.get<
     ServerInfo & { status: string; success: boolean }
   >("/server-info", { signal, timeout: 10000 });

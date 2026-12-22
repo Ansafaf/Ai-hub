@@ -1,22 +1,15 @@
 import { RefreshCw } from "lucide-react";
 import type { Server } from "../hooks/useServerStatus";
-import { demo } from "../services/serverService";
 import ServerIndicator from "../components/common/ServerIndicator";
 export default function ServerStatusPage({ state, refresh }: Server) {
-  const result = "info" in state ? state : null;
+  const { info, latency, time, locationError } = state;
   const fields = [
     ["Backend connection", <ServerIndicator state={state} />],
-    ["Public outgoing IP", result?.info.publicIp],
-    ["Server country", result?.info.country],
-    ["Server region", result?.info.region],
-    [
-      demo ? "Simulated latency" : "Response latency",
-      result && result.latency + " ms",
-    ],
-    [
-      demo ? "Demo loaded at" : "Last verification",
-      result?.time.toLocaleString(),
-    ],
+    ["Public outgoing IP", info?.publicIp],
+    ["Server country", info?.country],
+    ["Server region", info?.region],
+    ["Response latency", latency != null ? latency + " ms" : null],
+    ["Last verification", time?.toLocaleString()],
   ];
   return (
     <main className="max-w-5xl mx-auto px-5 py-16">
@@ -25,16 +18,15 @@ export default function ServerStatusPage({ state, refresh }: Server) {
         <button
           className="primary"
           onClick={refresh}
-          disabled={state.status === "Checking"}
+          disabled={state.checking}
         >
           <RefreshCw />
           {state.status === "Unable to verify" ? "Retry" : "Refresh status"}
         </button>
       </div>
-      {demo && (
-        <p className="mb-5">
-          <strong>Demo Data</strong> · These sample values do not verify a live
-          connection.
+      {locationError && (
+        <p role="status" className="mb-5 text-muted">
+          <strong>Location unavailable</strong> · {locationError}
         </p>
       )}
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

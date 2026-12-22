@@ -55,6 +55,7 @@ function normalize(provider: Provider, body: unknown): ServerInfo {
 }
 
 async function lookup(provider: Provider): Promise<ServerInfo> {
+  const started = performance.now();
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let failure = "network error";
   try {
@@ -70,11 +71,19 @@ async function lookup(provider: Provider): Promise<ServerInfo> {
       }
       throw new VerificationError(502);
     }
-    failure = "invalid response";
-    return normalize(provider, await response.json());
+    failure = "invalid JSON";
+    const body: unknown = await response.json();
+    failure = "invalid location data";
+    return normalize(provider, body);
   } catch (error) {
     const code = error instanceof VerificationError ? error.code : signal.aborted ? 504 : 502;
-    console.warn("IP verification failed", provider, code === 504 ? "timeout" : failure);
+    console.warn("IP verification failed", {
+      provider: new URL(provider).hostname,
+      attempt: provider === providers[0] ? "primary" : "fallback",
+      reason: code === 504 ? "timeout" : failure,
+      status: code,
+      elapsedMs: Math.round(performance.now() - started),
+    });
     throw new VerificationError(code);
   }
 }
