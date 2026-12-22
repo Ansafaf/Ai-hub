@@ -1,0 +1,86 @@
+import { useState, useEffect } from "react";
+import {
+  BrowserRouter,
+  Routes,
+  Route,
+  Outlet,
+  useOutletContext,
+  useParams,
+  useLocation,
+} from "react-router-dom";
+import Navbar from "./components/common/Navbar";
+import SettingsModal from "./components/SettingsModal";
+import { useServerStatus, type Server } from "./hooks/useServerStatus";
+import { useTheme } from "./hooks/useTheme";
+import { save } from "./utils/storage";
+import { tools } from "./data/aiTools";
+import HomePage from "./pages/HomePage";
+import ChatPage from "./pages/ChatPage";
+import NotFoundPage from "./pages/NotFoundPage";
+import ServerStatusPage from "./pages/ServerStatusPage";
+function Portal() {
+  const theme = useTheme();
+  const server = useServerStatus();
+  const [open, set] = useState(false);
+  const { pathname, hash, key } = useLocation();
+  useEffect(() => {
+    if (hash === "#tools")
+      document
+        .getElementById("tools")
+        ?.scrollIntoView({
+          behavior: matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "instant"
+            : "smooth",
+        });
+    else window.scrollTo(0, 0);
+  }, [pathname, hash, key]);
+  return (
+    <div
+      className={
+        "portal min-h-dvh bg-main text-ink " + (theme.light ? "light" : "")
+      }
+    >
+      <Navbar
+        state={server.state}
+        light={theme.light}
+        toggle={() => theme.setLight(!theme.light)}
+        settings={() => set(true)}
+      />
+      <Outlet context={server} />
+      {open && (
+        <SettingsModal
+          theme={theme}
+          close={() => set(false)}
+          clear={() => save("chats", [])}
+        />
+      )}
+    </div>
+  );
+}
+function ServerStatusPageWrapper() {
+  return <ServerStatusPage {...useOutletContext<Server>()} />;
+}
+function Assistant() {
+  const { provider } = useParams();
+  return tools.some((t) => t.available && t.id === provider) ? (
+    <ChatPage />
+  ) : (
+    <div className="portal min-h-dvh bg-main text-ink">
+      <NotFoundPage provider />
+    </div>
+  );
+}
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route element={<Portal />}>
+          <Route index element={<HomePage />} />
+          <Route path="server-status" element={<ServerStatusPageWrapper />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+        <Route path="chat/:provider" element={<Assistant />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
