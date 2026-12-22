@@ -13,9 +13,11 @@ function required(value: unknown) {
 }
 
 const CACHE_MS = 10 * 60_000;
-const TIMEOUT_MS = 4_000; // Two attempts fit the client's 10-second timeout.
-const providers = ["https://ipwho.is/", "https://ipapi.co/json/"] as const;
-type Provider = (typeof providers)[number];
+const TIMEOUT_MS = 3_000; // Three attempts fit the client's 10-second timeout.
+const IPINFO = "https://api.ipinfo.io/lookup/me";
+const IPWHO = "https://ipwho.is/";
+const IPAPI = "https://ipapi.co/json/";
+type Provider = typeof IPINFO | typeof IPWHO | typeof IPAPI;
 const retryAt = new Map<Provider, number>();
 
 function retryDelay(header: string | null) {
@@ -32,34 +34,41 @@ function retryDelay(header: string | null) {
 
 function normalize(provider: Provider, body: unknown): ServerInfo {
   const data = record(body);
-  const primary = provider === providers[0];
-  if (data.error || data.success === false || (primary && data.success !== true))
+  const geo = provider === IPINFO ? record(data.geo) : data;
+  if (data.error || data.success === false || (provider === IPWHO && data.success !== true))
     throw new VerificationError(502);
   const publicIp = required(data.ip);
-  const countryCode = required(data.country_code);
+  const countryCode = required(geo.country_code);
   if (!isIP(publicIp) || !/^[A-Z]{2}$/.test(countryCode))
     throw new VerificationError(502);
   return {
     success: true,
     publicIp,
-    country: required(primary ? data.country : data.country_name),
+    country: required(provider === IPAPI ? data.country_name : geo.country),
     countryCode,
-    region: required(data.region),
-    city: required(data.city),
-    isp: required(primary ? record(data.connection).isp : data.org),
-    timezone: required(primary ? record(data.timezone).id : data.timezone),
+    region: required(geo.region),
+    city: required(geo.city),
+    isp: required(
+      provider === IPINFO ? record(data.as).name :
+      provider === IPWHO ? record(data.connection).isp : data.org,
+    ),
+    timezone: required(provider === IPWHO ? record(data.timezone).id : geo.timezone),
     isIndianIp: countryCode === "IN",
     status: "online",
     verifiedAt: new Date(Date.now()).toISOString(),
   };
 }
 
-async function lookup(provider: Provider): Promise<ServerInfo> {
+async function lookup(provider: Provider, token: string): Promise<ServerInfo> {
   const started = performance.now();
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let failure = "network error";
   try {
-    const response = await fetch(provider, { signal, redirect: "error" });
+    const response = await fetch(provider, {
+      signal,
+      redirect: "error",
+      ...(provider === IPINFO && { headers: { Authorization: `Bearer ${token}` } }),
+    });
     if (!response.ok) {
       failure = `HTTP ${response.status}`;
       void response.body?.cancel().catch(() => {});
@@ -79,7 +88,7 @@ async function lookup(provider: Provider): Promise<ServerInfo> {
     const code = error instanceof VerificationError ? error.code : signal.aborted ? 504 : 502;
     console.warn("IP verification failed", {
       provider: new URL(provider).hostname,
-      attempt: provider === providers[0] ? "primary" : "fallback",
+      attempt: provider === (token ? IPINFO : IPWHO) ? "primary" : "fallback",
       reason: code === 504 ? "timeout" : failure,
       status: code,
       elapsedMs: Math.round(performance.now() - started),
@@ -89,11 +98,13 @@ async function lookup(provider: Provider): Promise<ServerInfo> {
 }
 
 async function verify(): Promise<ServerInfo> {
+  const token = process.env.IPINFO_TOKEN?.trim() ?? "";
+  const providers: Provider[] = token ? [IPINFO, IPWHO, IPAPI] : [IPWHO, IPAPI];
   let failure: VerificationError | undefined;
   for (const provider of providers) {
     if ((retryAt.get(provider) ?? 0) > Date.now()) continue;
     try {
-      return await lookup(provider);
+      return await lookup(provider, token);
     } catch (error) {
       if (!(error instanceof VerificationError)) throw error;
       if (error.code !== 429) failure = error;
@@ -101,7 +112,7 @@ async function verify(): Promise<ServerInfo> {
   }
   // Only rate-limit the client when neither provider could accept the lookup.
   if (failure) throw failure;
-  const earliest = Math.min(...retryAt.values());
+  const earliest = Math.min(...providers.map((provider) => retryAt.get(provider) ?? Date.now()));
   throw new VerificationError(429, Math.max(1, Math.ceil((earliest - Date.now()) / 1000)));
 }
 

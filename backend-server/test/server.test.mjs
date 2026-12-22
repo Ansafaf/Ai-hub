@@ -3,7 +3,17 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import app from "../dist/app.js";
 
+function configureIPinfo(t, token = "") {
+  const original = process.env.IPINFO_TOKEN;
+  process.env.IPINFO_TOKEN = token;
+  t.after(() => {
+    if (original === undefined) delete process.env.IPINFO_TOKEN;
+    else process.env.IPINFO_TOKEN = original;
+  });
+}
+
 test("server endpoints and provider failures", async (t) => {
+  configureIPinfo(t);
   const server = app.listen(0, "127.0.0.1");
   t.after(() => server.close());
   await once(server, "listening");
@@ -125,6 +135,7 @@ test("Claude chat validates input and uses only the server API key", async (t) =
 });
 
 test("server verification shares fallback, respects provider cooldowns and recovers", async (t) => {
+  configureIPinfo(t);
   const { getServerInfo } = await import("../dist/services/serverService.js?fallback");
   let now = Date.UTC(2026, 0, 1);
   t.mock.method(Date, "now", () => now);
@@ -173,4 +184,53 @@ test("server verification shares fallback, respects provider cooldowns and recov
   assert.equal((await getServerInfo()).isIndianIp, true);
   assert.deepEqual(calls, [primary, fallback, fallback, fallback, primary]);
   assert.equal(warnings.mock.callCount(), 3);
+});
+
+test("IPinfo authenticates only self lookups, shares results and respects cooldown", async (t) => {
+  configureIPinfo(t, "test-secret");
+  const { getServerInfo } = await import("../dist/services/serverService.js?ipinfo");
+  const warnings = t.mock.method(console, "warn", () => {});
+  let now = Date.UTC(2026, 0, 1);
+  t.mock.method(Date, "now", () => now);
+  const endpoint = "https://api.ipinfo.io/lookup/me";
+  const calls = [];
+  const fixture = {
+    ip: "2001:db8::1",
+    geo: { country: "Canada", country_code: "CA", region: "Ontario",
+      city: "Toronto", timezone: "America/Toronto" },
+    as: { name: "Example" },
+  };
+  const limited = (seconds) => new Response(null, {
+    status: 429, headers: { "Retry-After": String(seconds) },
+  });
+  const responses = [
+    Response.json(fixture), limited(120), limited(60), limited(60),
+    limited(60), limited(60), Response.json(fixture),
+  ];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push([url, options]);
+    return responses.shift();
+  });
+  const [first, second] = await Promise.all([getServerInfo(), getServerInfo()]);
+  assert.deepEqual(first, second);
+  assert.deepEqual(first, {
+    success: true, publicIp: fixture.ip, country: "Canada", countryCode: "CA",
+    region: "Ontario", city: "Toronto", isp: "Example", timezone: "America/Toronto",
+    status: "online", isIndianIp: false, cached: false, verifiedAt: new Date(now).toISOString(),
+  });
+  assert.deepEqual(await getServerInfo(), { ...first, cached: true });
+  assert.equal(calls.length, 1);
+  now += 600000;
+  await assert.rejects(getServerInfo(), { code: 429, retryAfterSeconds: 60 });
+  now += 60000;
+  await assert.rejects(getServerInfo(), { code: 429, retryAfterSeconds: 60 });
+  now += 60000;
+  assert.equal((await getServerInfo()).publicIp, fixture.ip);
+  const fallbacks = ["https://ipwho.is/", "https://ipapi.co/json/"];
+  assert.deepEqual(calls.map(([url]) => url), [endpoint, endpoint, ...fallbacks, ...fallbacks, endpoint]);
+  for (const [url, options] of calls) {
+    assert.equal(options.redirect, "error");
+    assert.deepEqual(options.headers, url === endpoint ? { Authorization: "Bearer test-secret" } : undefined);
+  }
+  assert.doesNotMatch(JSON.stringify(warnings.mock.calls), /test-secret/);
 });
