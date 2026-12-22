@@ -13,7 +13,7 @@ export interface ServerInfo {
 }
 export class VerificationError extends Error {
   readonly code: 429 | 502 | 504;
-  constructor(code: 429 | 502 | 504) {
+  constructor(code: 429 | 502 | 504, readonly retryAfterSeconds?: number) {
     super("Unable to verify server location");
     this.code = code;
   }

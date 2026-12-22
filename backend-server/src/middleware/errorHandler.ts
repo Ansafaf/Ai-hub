@@ -13,6 +13,8 @@ export const errorHandler: ErrorRequestHandler = (
   }
   const known = error instanceof VerificationError;
   if (!known) console.error(error);
+  if (known && error.retryAfterSeconds)
+    res.set("Retry-After", String(error.retryAfterSeconds));
   res
     .status(known ? error.code : 500)
     .json({

@@ -25,7 +25,6 @@ test("server endpoints and provider failures", async (t) => {
       },
     ],
     [502, () => new Response(null, { status: 503 })],
-    [429, () => new Response(null, { status: 429 })],
     [502, () => new Response("bad json")],
     [502, () => Response.json({ success: false })],
     [502, () => Response.json({ success: true })],
@@ -67,9 +66,25 @@ test("server endpoints and provider failures", async (t) => {
   assert.equal((await second.json()).verifiedAt, fresh.verifiedAt);
   assert.deepEqual(await (await lookup()).json(), { ...fresh, cached: true });
   assert.equal(mock.mock.callCount(), 1);
-  t.mock.method(Date, "now", () => Date.parse(fresh.verifiedAt) + 60001);
+  let now = Date.parse(fresh.verifiedAt) + 599999;
+  t.mock.method(Date, "now", () => now);
+  assert.equal((await (await lookup()).json()).cached, true);
+  now++;
   assert.equal((await (await lookup()).json()).cached, false);
   assert.equal(mock.mock.callCount(), 2);
+
+  now += 600000;
+  provider = () => new Response(null, { status: 429 });
+  const limited = await lookup();
+  assert.equal(limited.status, 429);
+  assert.equal(limited.headers.get("retry-after"), "60");
+  assert.deepEqual(await limited.json(), {
+    success: false,
+    message: "Unable to verify server location",
+    status: "unknown",
+  });
+  assert.equal((await lookup()).status, 429);
+  assert.equal(mock.mock.callCount(), 4);
 });
 
 test("Claude chat validates input and uses only the server API key", async (t) => {
@@ -107,4 +122,55 @@ test("Claude chat validates input and uses only the server API key", async (t) =
   assert.equal(denied.status, 401);
   assert.doesNotMatch(await denied.text(), /private details/);
   assert.equal(mock.mock.callCount(), 2);
+});
+
+test("server verification shares fallback, respects provider cooldowns and recovers", async (t) => {
+  const { getServerInfo } = await import("../dist/services/serverService.js?fallback");
+  let now = Date.UTC(2026, 0, 1);
+  t.mock.method(Date, "now", () => now);
+  const warnings = t.mock.method(console, "warn", () => {});
+  const primary = "https://ipwho.is/";
+  const fallback = "https://ipapi.co/json/";
+  const calls = [];
+  const limited = (delay) => new Response(null, {
+    status: 429, headers: { "Retry-After": delay },
+  });
+  const responses = [
+    limited("900"),
+    Response.json({
+      ip: "2001:db8::1", country_name: "Canada", country_code: "CA",
+      region: "Ontario", city: "Toronto", org: "Example", timezone: "America/Toronto",
+    }),
+    limited(new Date(now + 720000).toUTCString()),
+    Response.json({ error: true }),
+    Response.json({
+      success: true, ip: "203.0.113.10", country: "India", country_code: "IN",
+      region: "Maharashtra", city: "Mumbai", connection: { isp: "Example" },
+      timezone: { id: "Asia/Kolkata" },
+    }),
+  ];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    calls.push(url);
+    return responses.shift();
+  });
+  const [a, b] = await Promise.all([getServerInfo(), getServerInfo()]);
+  assert.deepEqual(a, b);
+  assert.deepEqual(a, {
+    publicIp: "2001:db8::1", country: "Canada", countryCode: "CA",
+    region: "Ontario", city: "Toronto", isp: "Example", timezone: "America/Toronto",
+    verifiedAt: new Date(now).toISOString(), success: true, status: "online",
+    cached: false, isIndianIp: false,
+  });
+  assert.deepEqual(await getServerInfo(), { ...a, cached: true });
+  assert.deepEqual(calls, [primary, fallback]);
+  now += 600000;
+  for (let i = 0; i < 2; i++)
+    await assert.rejects(getServerInfo(), { code: 429, retryAfterSeconds: 120 });
+  assert.deepEqual(calls, [primary, fallback, fallback]);
+  now += 120000;
+  await assert.rejects(getServerInfo(), { code: 502 });
+  now += 180000;
+  assert.equal((await getServerInfo()).isIndianIp, true);
+  assert.deepEqual(calls, [primary, fallback, fallback, fallback, primary]);
+  assert.equal(warnings.mock.callCount(), 3);
 });

@@ -12,23 +12,29 @@ function required(value: unknown) {
   return value.trim();
 }
 
-async function verify(): Promise<ServerInfo> {
-  const signal = AbortSignal.timeout(5000);
-  let body: unknown;
-  try {
-    const response = await fetch("https://ipwho.is/", {
-      signal,
-      redirect: "error",
-    });
-    if (!response.ok)
-      throw new VerificationError(response.status === 429 ? 429 : 502);
-    body = await response.json();
-  } catch (error) {
-    if (error instanceof VerificationError) throw error;
-    throw new VerificationError(signal.aborted ? 504 : 502);
+const CACHE_MS = 10 * 60_000;
+const TIMEOUT_MS = 4_000; // Two attempts fit the client's 10-second timeout.
+const providers = ["https://ipwho.is/", "https://ipapi.co/json/"] as const;
+type Provider = (typeof providers)[number];
+const retryAt = new Map<Provider, number>();
+
+function retryDelay(header: string | null) {
+  const value = header?.trim() ?? "";
+  if (/^\d+$/.test(value)) {
+    const ms = Number(value) * 1000;
+    if (Number.isSafeInteger(ms)) return ms;
+  } else if (value.endsWith("GMT")) {
+    const timestamp = Date.parse(value);
+    if (Number.isFinite(timestamp)) return Math.max(0, timestamp - Date.now());
   }
+  return 60_000;
+}
+
+function normalize(provider: Provider, body: unknown): ServerInfo {
   const data = record(body);
-  if (data.success !== true) throw new VerificationError(502);
+  const primary = provider === providers[0];
+  if (data.error || data.success === false || (primary && data.success !== true))
+    throw new VerificationError(502);
   const publicIp = required(data.ip);
   const countryCode = required(data.country_code);
   if (!isIP(publicIp) || !/^[A-Z]{2}$/.test(countryCode))
@@ -36,22 +42,64 @@ async function verify(): Promise<ServerInfo> {
   return {
     success: true,
     publicIp,
-    country: required(data.country),
+    country: required(primary ? data.country : data.country_name),
     countryCode,
     region: required(data.region),
     city: required(data.city),
-    isp: required(record(data.connection).isp),
-    timezone: required(record(data.timezone).id),
+    isp: required(primary ? record(data.connection).isp : data.org),
+    timezone: required(primary ? record(data.timezone).id : data.timezone),
     isIndianIp: countryCode === "IN",
     status: "online",
-    verifiedAt: new Date().toISOString(),
+    verifiedAt: new Date(Date.now()).toISOString(),
   };
+}
+
+async function lookup(provider: Provider): Promise<ServerInfo> {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
+  let failure = "network error";
+  try {
+    const response = await fetch(provider, { signal, redirect: "error" });
+    if (!response.ok) {
+      failure = `HTTP ${response.status}`;
+      void response.body?.cancel().catch(() => {});
+      if (response.status === 429) {
+        const delay = retryDelay(response.headers.get("retry-after"));
+        retryAt.set(provider, Date.now() + delay);
+        failure += `, retry in ${delay}ms`;
+        throw new VerificationError(429);
+      }
+      throw new VerificationError(502);
+    }
+    failure = "invalid response";
+    return normalize(provider, await response.json());
+  } catch (error) {
+    const code = error instanceof VerificationError ? error.code : signal.aborted ? 504 : 502;
+    console.warn("IP verification failed", provider, code === 504 ? "timeout" : failure);
+    throw new VerificationError(code);
+  }
+}
+
+async function verify(): Promise<ServerInfo> {
+  let failure: VerificationError | undefined;
+  for (const provider of providers) {
+    if ((retryAt.get(provider) ?? 0) > Date.now()) continue;
+    try {
+      return await lookup(provider);
+    } catch (error) {
+      if (!(error instanceof VerificationError)) throw error;
+      if (error.code !== 429) failure = error;
+    }
+  }
+  // Only rate-limit the client when neither provider could accept the lookup.
+  if (failure) throw failure;
+  const earliest = Math.min(...retryAt.values());
+  throw new VerificationError(429, Math.max(1, Math.ceil((earliest - Date.now()) / 1000)));
 }
 
 let cached: ServerInfo | undefined;
 let pending: Promise<ServerInfo> | undefined;
 export async function getServerInfo() {
-  if (cached && Date.now() - Date.parse(cached.verifiedAt) < 60_000)
+  if (cached && Date.now() - Date.parse(cached.verifiedAt) < CACHE_MS)
     return { ...cached, cached: true };
   // Concurrent refreshes share a single lookup, including its failure.
   pending ??= verify()
