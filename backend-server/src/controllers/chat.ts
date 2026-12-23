@@ -1,54 +1,67 @@
 import type { RequestHandler } from "express";
+import { AeroLinkError, sendMessages, type ChatMessage } from "../services/aerolinkService.js";
 import { observe } from "../services/integrations.js";
 
-type Message = { role: "user" | "assistant"; content: string };
+function validMessage(value: unknown): value is ChatMessage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    "role" in value &&
+    (value.role === "user" || value.role === "assistant") &&
+    "content" in value &&
+    typeof value.content === "string" &&
+    value.content.trim().length > 0
+  );
+}
 
-export const chat: RequestHandler = async (req, res) => {
-  const key = process.env.ANTHROPIC_API_KEY?.trim();
-  if (!key) return res.sendStatus(503);
-  const { provider, messages } = req.body ?? {};
-  if (provider !== "claude" || !Array.isArray(messages) ||
-      messages.at(-1)?.role !== "user" ||
-      !messages.every(m => ["user", "assistant"].includes(m?.role) &&
-        typeof m.content === "string" && m.content.trim())) {
-    return res.sendStatus(400);
+export const chat: RequestHandler<
+  object,
+  { reply: string } | { message: string },
+  unknown
+> = async (req, res) => {
+  const body = req.body;
+  if (
+    !body ||
+    typeof body !== "object" ||
+    !("provider" in body) ||
+    body.provider !== "claude" ||
+    !("messages" in body) ||
+    !Array.isArray(body.messages) ||
+    !body.messages.length
+  ) {
+    return res.status(400).json({ message: "Expected a Claude conversation." });
   }
 
+  const messages: unknown[] = body.messages;
+  if (messages.length > 100) return res.status(413).json({ message: "Too many messages." });
+  if (
+    !messages.every(validMessage) ||
+    messages[0]?.role !== "user" ||
+    messages.at(-1)?.role !== "user"
+  ) {
+    return res.status(400).json({ message: "Invalid chat messages." });
+  }
+  if (messages.reduce((total, m) => total + m.content.length, 0) > 100_000)
+    return res.status(413).json({ message: "Conversation too long." });
+
   const controller = new AbortController();
-  res.on("close", () => controller.abort());
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(85000)]);
+  const cancel = () => controller.abort();
+  res.once("close", cancel);
   try {
-    const response = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      redirect: "error",
-      signal,
-      headers: {
-        "content-type": "application/json",
-        "anthropic-version": "2023-06-01",
-        "x-api-key": key,
-      },
-      body: JSON.stringify({
-        model: "claude-haiku-4-5",
-        max_tokens: 4096,
-        messages: messages.map(({ role, content }: Message) => ({ role, content })),
-      }),
-    });
-    if (!response.ok) {
-      observe("claude", response.status);
-      void response.body?.cancel().catch(() => {});
-      return res.sendStatus([400, 401, 403, 413, 429].includes(response.status)
-        ? response.status : 502);
-    }
-    const { content } = await response.json();
-    const reply = content.filter((block: { type: string }) => block.type === "text")
-      .map((block: { text: string }) => block.text).join("\n");
-    if (!reply.trim()) throw new Error("Empty reply");
+    const reply = await sendMessages(messages, controller.signal);
+    if (controller.signal.aborted) return;
     observe("claude", 200);
     res.json({ reply });
-  } catch {
-    if (!controller.signal.aborted) {
-      observe("claude", 502);
-      res.sendStatus(signal.aborted ? 504 : 502);
-    }
+  } catch (error) {
+    if (controller.signal.aborted) return;
+    const failure = error instanceof AeroLinkError ? error : new AeroLinkError("gateway");
+    observe("claude", failure.status);
+    // Only log fixed internal categories. Upstream errors can include private data.
+    console.warn("AeroLink chat failed", { reason: failure.reason, status: failure.status });
+    if (failure.retryAfter) res.set("Retry-After", String(failure.retryAfter));
+    res.status(failure.status).json({ message: failure.message });
+  } finally {
+    res.off("close", cancel);
   }
 };

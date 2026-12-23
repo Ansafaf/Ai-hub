@@ -35,8 +35,7 @@ export default function HeroSection() {
           <span>in one place.</span>
         </h1>
         <p className="max-w-xl mx-auto text-muted mt-6 text-base sm:text-lg text-balance">
-          Chat with AI assistants, catch up on the news and watch videos
-          without leaving AI Hub.
+          Chat with AI assistants, catch up on the news and discover videos.
         </p>
         <div className="flex justify-center flex-wrap gap-3 mt-8">
           <a href="#tools" className="primary">

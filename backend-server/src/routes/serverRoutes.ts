@@ -1,3 +1,4 @@
+import { chatRateLimit } from "../middleware/chatRateLimit.js";
 import { json } from "express";
 import { chat } from "../controllers/chat.js";
 import { Router } from "express";
@@ -6,5 +7,5 @@ const router = Router();
 router.get("/health", health);
 router.get("/services", serviceStatus);
 router.get("/server-info", serverInfo);
-router.post("/chat", json({ limit: "1mb" }), chat);
+router.post("/chat", chatRateLimit(), json({ limit: "1mb" }), chat);
 export default router;

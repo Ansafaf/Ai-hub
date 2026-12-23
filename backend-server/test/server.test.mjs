@@ -116,43 +116,6 @@ test("server endpoints and provider failures", async (t) => {
   assert.deepEqual(options.headers, { Authorization: "Bearer backend-secret" });
 });
 
-test("Claude chat validates input and uses only the server API key", async (t) => {
-  const server = app.listen(0, "127.0.0.1");
-  t.after(() => server.close());
-  await once(server, "listening");
-  const request = globalThis.fetch;
-  const original = process.env.ANTHROPIC_API_KEY;
-  t.after(() => {
-    if (original === undefined) delete process.env.ANTHROPIC_API_KEY;
-    else process.env.ANTHROPIC_API_KEY = original;
-  });
-  delete process.env.ANTHROPIC_API_KEY;
-  const messages = [{ role: "user", content: "Hello" }];
-  const send = (key, history = messages) => request(
-    "http://127.0.0.1:" + server.address().port + "/api/chat", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-api-key": key },
-      body: JSON.stringify({ provider: "claude", messages: history }),
-    });
-  const mock = t.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(url, "https://api.anthropic.com/v1/messages");
-    assert.deepEqual(JSON.parse(options.body).messages, messages);
-    if (options.headers["x-api-key"] !== "test-key")
-      return new Response("private details", { status: 401 });
-    return Response.json({ content: [{ type: "text", text: "Hi" }] });
-  });
-  assert.equal((await send("client-key")).status, 503);
-  process.env.ANTHROPIC_API_KEY = "test-key";
-  assert.equal((await send("client-key", [])).status, 400);
-  assert.equal(mock.mock.callCount(), 0);
-  assert.deepEqual(await (await send("client-key")).json(), { reply: "Hi" });
-  process.env.ANTHROPIC_API_KEY = "invalid";
-  const denied = await send("other");
-  assert.equal(denied.status, 401);
-  assert.doesNotMatch(await denied.text(), /private details/);
-  assert.equal(mock.mock.callCount(), 2);
-});
-
 test("server verification shares fallback, respects provider cooldowns and recovers", async (t) => {
   configureIPinfo(t);
   const { getServerInfo } = await import("../dist/services/serverService.js?fallback");

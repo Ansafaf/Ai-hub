@@ -19,7 +19,9 @@ Let Render supply `PORT`. Use the Environment panel for the following values. Se
 | Backend variable | Setup |
 | --- | --- |
 | `YOUTUBE_API_KEY` | Required for YouTube. Create or select a [Google Cloud project](https://console.cloud.google.com/), enable [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com), then create an API key under Credentials. Restrict it to YouTube Data API v3. Use server IP restrictions only if they cover all Render egress addresses. No OAuth client is needed for these public reads. |
-| `ANTHROPIC_API_KEY` | Required for live Claude chat. Keep the existing key or [create one in the Claude Console](https://platform.claude.com/docs/en/get-api-key). |
+| `AEROLINK_API_KEY` | Required for Claude. Use an AeroLink token from API Access. Never copy a direct Anthropic key into this field. |
+| `AEROLINK_BASE_URL` | Set to `https://www.aerolink.ink`. The service adds `/v1/messages` and refuses redirects or other origins. |
+| `AEROLINK_MODEL` | Required. Copy an exact Messages-compatible model ID enabled for your AeroLink account from API Access. |
 | `IPINFO_TOKEN` | Optional for authenticated [IPinfo Lite](https://ipinfo.io/developers) server IP lookup. Without it, the backend uses ipwho.is and ipapi.co. Location failure does not affect health. |
 | `MEE_FEED_AUTHORIZED` | Defaults to false. Set to true only after obtaining written permission covering republication of Middle East Eye headlines and short RSS extracts in this application. No RSS API key is needed. |
 | `MEE_IMAGES_AUTHORIZED` | Defaults to false. Enable separately only if the permission covers direct display of the feed images, including any third-party rights. Leave false if image rights vary by article. |
@@ -33,13 +35,39 @@ The [publisher’s terms](https://www.middleeasteye.net/terms-and-conditions) re
 3. Keep [vercel.json](frontent/vercel.json) in the frontend root. It routes direct loads of React pages to the application. The backend CORS allowlist remains `http://localhost:5173` and `https://ai-hub-tau-neon.vercel.app`. A new production domain or preview origin needs an explicit allowlist change before browser API calls will work.
 4. Before public launch, review the [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) and publish your application's own terms and privacy policy covering search, provider requests, retention, and embedded media. The YouTube screens link to Google's privacy policy and YouTube's terms. The [official player](https://developers.google.com/youtube/iframe_api_reference) needs browser access to YouTube and a valid HTTP referrer. Keep the origin visible to the player. Age, region and owner restrictions still apply.
 
+## Website cards
+
+The News and Video cards use normal same-tab browser navigation to `GET /api/sites/middle-east-eye` and `GET /api/sites/youtube`. The backend sends HTTP 302 to the configured website. These links work without a YouTube API key or RSS permissions. The separate internal reader and player routes still use their existing settings.
+
+To change a destination, edit [the backend allowlist](backend-server/src/config/sites.ts) and redeploy Render. For a new website, add a unique ID and HTTPS URL there and a card with `kind: "website"` and `path: "/sites/<id>"` in [the homepage catalog](frontent/src/data/aiTools.ts). The existing Vite proxy handles local navigation. Production uses `VITE_API_URL` including its `/api` suffix.
+
 ## Verify the release
 
 - Open `/server-status` on the frontend. Health and outgoing IP verification run independently. Configured means no recent provider result. The per-service indicators use the most recent real backend request, generally within ten minutes. They do not test playback.
-- Open the Claude card and send a test message if desired. This uses the Claude account's API credits.
+- For Claude, follow the AeroLink checks below.
 - Open `/news/middle-east-eye`. When authorized, filter by section, search and open a summary. Otherwise expect the permission notice.
 - Open `/youtube`, search once, select a video, then reload the watch URL. Check that the browser receives metadata from Render without an API key. Video, player scripts and thumbnails load through the browser's own network. An unavailable video or a failed channel request should leave the rest of the application usable.
 - Inspect Render logs for errors and [Google Cloud quota usage](https://developers.google.com/youtube/v3/determine_quota_cost). Public API routes can consume a shared quota. For multiple replicas, coordinate limits and cache state across processes or apply a shared gateway rate limit.
+
+## Claude through AeroLink
+
+Set all three AeroLink variables on the Render backend, remove the obsolete `ANTHROPIC_API_KEY` and redeploy. Keep existing unrelated environment variables unchanged. Do not add any gateway secrets to Vercel. Chat history now passes through AeroLink, including earlier messages in each submitted conversation. Review this change with users before sending sensitive material.
+
+1. Check `GET /api/health` and `GET /api/services` on your Render URL. The Claude state should be `ready` before the first request. This only validates local configuration. Neither endpoint sends a chat request.
+2. Confirm that the deployed frontend has mock mode disabled. To verify the live connection, open Claude and send a short, non-sensitive message such as “Remember the word apricot.” Follow up with “What word did I give you?” Both turns can consume AeroLink credits.
+3. In browser developer tools, check that `POST /api/chat` returns HTTP 200 with a non-empty `reply` and that the second request includes the previous user and assistant messages. There should be no browser request to AeroLink or API key in the client. Confirm the model and usage in the AeroLink dashboard. The Claude service state should now be `available`.
+
+The [AeroLink API & SDKs guide](https://www.aerolink.ink/docs) documents the Messages endpoint, `x-api-key`, and `anthropic-version: 2023-06-01`. On failure, check the HTTP status and the safe reason code in Render logs. The existing UI uses generic messages for some failures.
+
+| HTTP status | Action |
+| --- | --- |
+| 400 or 413 | Check the message format or start a shorter conversation. |
+| 401, 402 or 403 | Check the token, balance or account access respectively. |
+| 404 | Check the exact model ID and plan availability. |
+| 429 | Wait for the Retry-After interval. |
+| 502, 503 or 504 | Check the gateway response, missing configuration or timeout. The backend does not retry a potentially billable request. |
+
+The JSON limit is 1 MiB. A conversation can contain up to 100 messages and 100,000 total text characters. The backend allows 12 chat requests per client and 60 total per process per rolling minute. The chat limiter uses the socket peer locally and the Cloudflare client address for public Render ingress. Keep Render private-network callers trusted, as described in [Render’s proxy guidance](https://render.com/articles/host-pocketbase-on-render). Limits reset on restart. Coordinate shared limits if scaling beyond one process. The upstream timeout is 85 seconds. Disconnecting cancels the local fetch but cannot guarantee a billing reversal.
 
 ## HTTP endpoints
 

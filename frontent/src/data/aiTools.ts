@@ -19,7 +19,7 @@ export const categories = [
 ] as const;
 export interface Tool {
   id: string;
-  kind: "chat" | "news" | "video";
+  kind: "chat" | "website";
   path?: string;
   name: string;
   description: string;
@@ -40,21 +40,21 @@ export const tools: Tool[] = [
     path: "/chat/claude",
   },
   {
-    kind: "news",
+    kind: "website",
     id: "middle-east-eye",
-    path: "/news/middle-east-eye",
+    path: "/sites/middle-east-eye",
     name: "Middle East Eye",
-    description: "Browse the latest headlines and read news summaries by section.",
+    description: "Read the latest news, analysis and opinion from Middle East Eye.",
     categories: ["News"],
     icon: Newspaper,
     color: "#18bca4",
   },
   {
-    kind: "video",
+    kind: "website",
     id: "youtube",
-    path: "/youtube",
+    path: "/sites/youtube",
     name: "YouTube",
-    description: "Search videos, watch with the YouTube player and explore channels.",
+    description: "Search for videos, watch live streams and explore channels on YouTube.",
     categories: ["Video"],
     icon: CirclePlay,
     color: "#ff414d",

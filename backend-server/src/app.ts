@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import siteRoutes from "./routes/siteRoutes.js";
 import youtubeRoutes from "./routes/youtubeRoutes.js";
 import newsRoutes from "./routes/newsRoutes.js";
 import routes from "./routes/serverRoutes.js";
@@ -16,6 +17,7 @@ app.use(cors({
 app.get("/", (_req, res) => {
   res.send("backend is running");
 });
+app.use("/api/sites", siteRoutes);
 app.use("/api/youtube", youtubeRoutes);
 app.use("/api/news/middle-east-eye", newsRoutes);
 app.use("/api", routes);

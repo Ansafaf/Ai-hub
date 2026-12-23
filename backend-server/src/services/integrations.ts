@@ -1,3 +1,5 @@
+import { isAeroLinkConfigured } from "./aerolinkService.js";
+
 export class ServiceError extends Error {
   constructor(
     readonly code: number,
@@ -36,7 +38,7 @@ export function services() {
     return { state: "ready" };
   };
   return {
-    claude: process.env.ANTHROPIC_API_KEY?.trim() ? status("claude") : { state: "unconfigured" },
+    claude: isAeroLinkConfigured() ? status("claude") : { state: "unconfigured" },
     youtube: process.env.YOUTUBE_API_KEY?.trim() ? status("youtube") : { state: "unconfigured" },
     "middle-east-eye":
       process.env.MEE_FEED_AUTHORIZED === "true"
