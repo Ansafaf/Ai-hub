@@ -3,10 +3,10 @@ export interface ServerInfo {
   publicIp: string;
   country: string;
   countryCode: string;
-  region: string;
-  city: string;
-  isp: string;
-  timezone: string;
+  region?: string;
+  city?: string;
+  isp?: string;
+  timezone?: string;
   isIndianIp: boolean;
   status: "online";
   verifiedAt: string;

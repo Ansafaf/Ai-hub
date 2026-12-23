@@ -1,20 +1,22 @@
 import { isIP } from "node:net";
 import { VerificationError, type ServerInfo } from "../types/server.types.js";
 
-function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value))
-    throw new VerificationError(502);
-  return value as Record<string, unknown>;
+function record(value: unknown): Record<string, unknown> | undefined {
+  if (value && typeof value === "object" && !Array.isArray(value))
+    return value as Record<string, unknown>;
+}
+function optionalText(value: unknown) {
+  return typeof value === "string" ? value.trim() || undefined : undefined;
 }
 function required(value: unknown) {
-  if (typeof value !== "string" || !value.trim())
-    throw new VerificationError(502);
-  return value.trim();
+  const text = optionalText(value);
+  if (!text) throw new VerificationError(502);
+  return text;
 }
 
 const CACHE_MS = 10 * 60_000;
 const TIMEOUT_MS = 3_000; // Three attempts fit the client's 10-second timeout.
-const IPINFO = "https://api.ipinfo.io/lookup/me";
+const IPINFO = "https://api.ipinfo.io/lite/me";
 const IPWHO = "https://ipwho.is/";
 const IPAPI = "https://ipapi.co/json/";
 type Provider = typeof IPINFO | typeof IPWHO | typeof IPAPI;
@@ -34,25 +36,32 @@ function retryDelay(header: string | null) {
 
 function normalize(provider: Provider, body: unknown): ServerInfo {
   const data = record(body);
-  const geo = provider === IPINFO ? record(data.geo) : data;
-  if (data.error || data.success === false || (provider === IPWHO && data.success !== true))
+  if (!data || data.error || data.bogon || data.success === false ||
+      (provider === IPWHO && data.success !== true))
     throw new VerificationError(502);
   const publicIp = required(data.ip);
-  const countryCode = required(geo.country_code);
+  const countryCode = required(data.country_code);
   if (!isIP(publicIp) || !/^[A-Z]{2}$/.test(countryCode))
     throw new VerificationError(502);
+  // Lite provides country-level location. Never fill gaps from another lookup.
+  const region = optionalText(data.region);
+  const city = optionalText(data.city);
+  const timezone = optionalText(
+    provider === IPWHO ? record(data.timezone)?.id : data.timezone,
+  );
+  const isp = optionalText(
+    provider === IPINFO ? data.as_name :
+    provider === IPWHO ? record(data.connection)?.isp : data.org,
+  );
   return {
     success: true,
     publicIp,
-    country: required(provider === IPAPI ? data.country_name : geo.country),
+    country: required(provider === IPAPI ? data.country_name : data.country),
     countryCode,
-    region: required(geo.region),
-    city: required(geo.city),
-    isp: required(
-      provider === IPINFO ? record(data.as).name :
-      provider === IPWHO ? record(data.connection).isp : data.org,
-    ),
-    timezone: required(provider === IPWHO ? record(data.timezone).id : geo.timezone),
+    ...(region && { region }),
+    ...(city && { city }),
+    ...(isp && { isp }),
+    ...(timezone && { timezone }),
     isIndianIp: countryCode === "IN",
     status: "online",
     verifiedAt: new Date(Date.now()).toISOString(),

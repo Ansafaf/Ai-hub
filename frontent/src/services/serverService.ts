@@ -11,7 +11,10 @@ export interface ServerInfo {
   publicIp: string;
   country: string;
   countryCode: string;
-  region: string;
+  region?: string;
+  city?: string;
+  timezone?: string;
+  isp?: string;
 }
 export async function serverInfo(signal: AbortSignal): Promise<ServerInfo> {
   const { data } = await api.get<
@@ -20,7 +23,7 @@ export async function serverInfo(signal: AbortSignal): Promise<ServerInfo> {
   if (
     data?.success !== true ||
     data.status !== "online" ||
-    ![data.publicIp, data.country, data.region, data.countryCode].every(
+    ![data.publicIp, data.country, data.countryCode].every(
       (x) => typeof x === "string" && x.trim(),
     )
   )

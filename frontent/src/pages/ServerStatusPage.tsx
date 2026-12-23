@@ -1,13 +1,21 @@
 import { RefreshCw } from "lucide-react";
 import type { Server } from "../hooks/useServerStatus";
 import ServerIndicator from "../components/common/ServerIndicator";
+
+function detail(value?: string) {
+  return typeof value === "string" ? value.trim() || "N/A" : "N/A";
+}
+
 export default function ServerStatusPage({ state, refresh }: Server) {
   const { info, latency, time, locationError } = state;
   const fields = [
     ["Backend connection", <ServerIndicator state={state} />],
     ["Public outgoing IP", info?.publicIp],
+    ["Network provider", detail(info?.isp)],
     ["Server country", info?.country],
-    ["Server region", info?.region],
+    ["Server region", detail(info?.region)],
+    ["Server city", detail(info?.city)],
+    ["Server timezone", detail(info?.timezone)],
     ["Response latency", latency != null ? latency + " ms" : null],
     ["Last verification", time?.toLocaleString()],
   ];
@@ -33,7 +41,7 @@ export default function ServerStatusPage({ state, refresh }: Server) {
         {fields.map(([name, value]) => (
           <div className="panel" key={String(name)}>
             <dt className="text-muted text-sm">{name}</dt>
-            <dd className="mt-4 text-lg break-words">{value ?? "—"}</dd>
+            <dd className="mt-4 text-lg break-words">{value ?? "N/A"}</dd>
           </div>
         ))}
       </dl>

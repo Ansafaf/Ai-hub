@@ -100,18 +100,19 @@ test("server endpoints and provider failures", async (t) => {
   process.env.IPINFO_TOKEN = "backend-secret";
   provider = () => Response.json({
     ip: "203.0.113.20",
-    geo: { country: "Canada", country_code: "CA", region: "Ontario",
-      city: "Toronto", timezone: "America/Toronto" },
-    as: { name: "Example" },
+    country: "Canada", country_code: "CA",
   });
   const verified = await request(base + "/api/server-info?ip=192.0.2.1", {
     headers: { "X-Forwarded-For": "192.0.2.1", "X-Real-IP": "192.0.2.1" },
   });
   const body = await verified.json();
   assert.equal(body.publicIp, "203.0.113.20");
+  assert.equal(body.country, "Canada");
+  for (const key of ["city", "region", "timezone", "isp"])
+    assert.equal(Object.hasOwn(body, key), false);
   assert.doesNotMatch(JSON.stringify(body), /backend-secret/);
   const [url, options] = mock.mock.calls.at(-1).arguments;
-  assert.equal(url, "https://api.ipinfo.io/lookup/me");
+  assert.equal(url, "https://api.ipinfo.io/lite/me");
   assert.deepEqual(options.headers, { Authorization: "Bearer backend-secret" });
 });
 
@@ -204,19 +205,19 @@ test("server verification shares fallback, respects provider cooldowns and recov
   assert.equal(warnings.mock.callCount(), 3);
 });
 
-test("IPinfo authenticates only self lookups, shares results and respects cooldown", async (t) => {
+test("IPinfo Lite authenticates only self lookups, shares results and respects cooldown", async (t) => {
   configureIPinfo(t, "test-secret");
   const { getServerInfo } = await import("../dist/services/serverService.js?ipinfo");
   const warnings = t.mock.method(console, "warn", () => {});
   let now = Date.UTC(2026, 0, 1);
   t.mock.method(Date, "now", () => now);
-  const endpoint = "https://api.ipinfo.io/lookup/me";
+  const endpoint = "https://api.ipinfo.io/lite/me";
   const calls = [];
   const fixture = {
     ip: "2001:db8::1",
-    geo: { country: "Canada", country_code: "CA", region: "Ontario",
-      city: "Toronto", timezone: "America/Toronto" },
-    as: { name: "Example" },
+    country: "Canada", country_code: "CA",
+    asn: "AS64500", as_name: "Example", as_domain: "example.com",
+    continent: "North America", continent_code: "NA",
   };
   const limited = (seconds) => new Response(null, {
     status: 429, headers: { "Retry-After": String(seconds) },
@@ -233,7 +234,7 @@ test("IPinfo authenticates only self lookups, shares results and respects cooldo
   assert.deepEqual(first, second);
   assert.deepEqual(first, {
     success: true, publicIp: fixture.ip, country: "Canada", countryCode: "CA",
-    region: "Ontario", city: "Toronto", isp: "Example", timezone: "America/Toronto",
+    isp: "Example",
     status: "online", isIndianIp: false, cached: false, verifiedAt: new Date(now).toISOString(),
   });
   assert.deepEqual(await getServerInfo(), { ...first, cached: true });
@@ -253,12 +254,12 @@ test("IPinfo authenticates only self lookups, shares results and respects cooldo
   assert.doesNotMatch(JSON.stringify(warnings.mock.calls), /test-secret/);
 });
 
-test("incomplete IPinfo results fall back without combining locations", async (t) => {
+test("IPinfo Lite without a country falls back without combining locations", async (t) => {
   configureIPinfo(t, "backend-secret");
   const { getServerInfo } = await import("../dist/services/serverService.js?partial");
   t.mock.method(console, "warn", () => {});
   const responses = [
-    { ip: "192.0.2.1", geo: { country_code: "CA", country: "Canada" } },
+    { ip: "192.0.2.1", country_code: "CA", as_name: "Another network" },
     { success: true, ip: "203.0.113.10", country: "India", country_code: "IN",
       region: "Maharashtra", city: "Mumbai", connection: { isp: "Example" },
       timezone: { id: "Asia/Kolkata" } },
@@ -267,6 +268,24 @@ test("incomplete IPinfo results fall back without combining locations", async (t
   const result = await getServerInfo();
   assert.equal(result.publicIp, "203.0.113.10");
   assert.equal(result.countryCode, "IN");
+  assert.equal(result.city, "Mumbai");
+  assert.equal(result.region, "Maharashtra");
+  assert.equal(result.timezone, "Asia/Kolkata");
+  assert.equal(result.isp, "Example");
   assert.equal(mock.mock.calls[1].arguments[0], "https://ipwho.is/");
   assert.equal(mock.mock.calls[1].arguments[1].headers, undefined);
+});
+
+test("server verification accepts partial optional fields from fallback providers", async (t) => {
+  configureIPinfo(t);
+  const { getServerInfo } = await import("../dist/services/serverService.js?optional");
+  const mock = t.mock.method(globalThis, "fetch", async () => Response.json({
+    success: true, ip: "203.0.113.10", country: "India", country_code: "IN",
+    region: " Maharashtra ", city: " ", timezone: null, connection: { isp: "Example" },
+  }));
+  const result = await getServerInfo();
+  assert.equal(result.region, "Maharashtra");
+  assert.equal(result.city, undefined);
+  assert.equal(result.timezone, undefined);
+  assert.equal(mock.mock.callCount(), 1);
 });
