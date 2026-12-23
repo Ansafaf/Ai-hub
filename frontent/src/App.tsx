@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import {
   BrowserRouter,
   Routes,
@@ -18,6 +18,11 @@ import HomePage from "./pages/HomePage";
 import ChatPage from "./pages/ChatPage";
 import NotFoundPage from "./pages/NotFoundPage";
 import ServerStatusPage from "./pages/ServerStatusPage";
+
+const NewsPage = lazy(() => import("./pages/NewsPage"));
+const YouTubePage = lazy(() => import("./pages/YouTubePage"));
+const WatchPage = lazy(() => import("./pages/WatchPage"));
+
 function Portal() {
   const theme = useTheme();
   const server = useServerStatus();
@@ -46,7 +51,9 @@ function Portal() {
         toggle={() => theme.setLight(!theme.light)}
         settings={() => set(true)}
       />
-      <Outlet context={server} />
+      <Suspense fallback={<p role="status" className="py-12 text-center text-muted">Loading…</p>}>
+        <Outlet context={server} />
+      </Suspense>
       {open && (
         <SettingsModal
           theme={theme}
@@ -62,7 +69,7 @@ function ServerStatusPageWrapper() {
 }
 function Assistant() {
   const { provider } = useParams();
-  return tools.some((t) => t.available && t.id === provider) ? (
+  return tools.some((t) => t.kind === "chat" && t.path && t.id === provider) ? (
     <ChatPage />
   ) : (
     <div className="portal min-h-dvh bg-main text-ink">
@@ -76,6 +83,9 @@ export default function App() {
       <Routes>
         <Route element={<Portal />}>
           <Route index element={<HomePage />} />
+          <Route path="youtube" element={<YouTubePage />} />
+          <Route path="youtube/watch/:videoId" element={<WatchPage />} />
+          <Route path="news/middle-east-eye" element={<NewsPage />} />
           <Route path="server-status" element={<ServerStatusPageWrapper />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

@@ -1,4 +1,5 @@
 import type { RequestHandler } from "express";
+import { observe } from "../services/integrations.js";
 
 type Message = { role: "user" | "assistant"; content: string };
 
@@ -33,17 +34,21 @@ export const chat: RequestHandler = async (req, res) => {
       }),
     });
     if (!response.ok) {
-      const error = await response.json();
-console.error("Claude API error:", error.error?.message);
+      observe("claude", response.status);
+      void response.body?.cancel().catch(() => {});
       return res.sendStatus([400, 401, 403, 413, 429].includes(response.status)
         ? response.status : 502);
     }
     const { content } = await response.json();
     const reply = content.filter((block: { type: string }) => block.type === "text")
       .map((block: { text: string }) => block.text).join("\n");
-    if (!reply.trim()) return res.sendStatus(502);
+    if (!reply.trim()) throw new Error("Empty reply");
+    observe("claude", 200);
     res.json({ reply });
   } catch {
-    if (!controller.signal.aborted) res.sendStatus(signal.aborted ? 504 : 502);
+    if (!controller.signal.aborted) {
+      observe("claude", 502);
+      res.sendStatus(signal.aborted ? 504 : 502);
+    }
   }
 };

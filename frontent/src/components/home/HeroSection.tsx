@@ -35,12 +35,12 @@ export default function HeroSection() {
           <span>in one place.</span>
         </h1>
         <p className="max-w-xl mx-auto text-muted mt-6 text-base sm:text-lg text-balance">
-          Discover, explore and interact with powerful AI assistants through a
-          single platform.
+          Chat with AI assistants, catch up on the news and watch videos
+          without leaving AI Hub.
         </p>
         <div className="flex justify-center flex-wrap gap-3 mt-8">
           <a href="#tools" className="primary">
-            Explore AI Tools <ArrowDown size={16} />
+            Explore services <ArrowDown size={16} />
           </a>
           <Link to="/server-status" className="secondary">
             <Activity size={16} />

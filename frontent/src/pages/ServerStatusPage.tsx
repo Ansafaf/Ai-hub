@@ -1,5 +1,8 @@
 import { RefreshCw } from "lucide-react";
 import type { Server } from "../hooks/useServerStatus";
+import Availability from "../components/common/Availability";
+import { tools } from "../data/aiTools";
+import { useServices } from "../hooks/useResource";
 import ServerIndicator from "../components/common/ServerIndicator";
 
 function detail(value?: string) {
@@ -7,6 +10,7 @@ function detail(value?: string) {
 }
 
 export default function ServerStatusPage({ state, refresh }: Server) {
+  const services = useServices();
   const { info, latency, time, locationError } = state;
   const fields = [
     ["Backend connection", <ServerIndicator state={state} />],
@@ -25,7 +29,10 @@ export default function ServerStatusPage({ state, refresh }: Server) {
         <h1 className="text-4xl font-semibold tracking-tight">Server Status</h1>
         <button
           className="primary"
-          onClick={refresh}
+          onClick={() => {
+            refresh();
+            services.retry();
+          }}
           disabled={state.checking}
         >
           <RefreshCw />
@@ -45,10 +52,39 @@ export default function ServerStatusPage({ state, refresh }: Server) {
           </div>
         ))}
       </dl>
-      <p className="mt-8 text-muted">
-        This information represents the backend server's outgoing connection.
-        Your device's public IP remains unchanged.
+      <p className="mt-6 text-muted leading-relaxed">
+        The IP above belongs to the backend’s outgoing connection. Your device’s IP stays unchanged.
+        The backend requests Claude replies, news and YouTube metadata. Your browser loads images
+        and embedded video directly from the providers using your own connection.
       </p>
+      <h2 className="text-2xl font-semibold mt-10 mb-2">Service availability</h2>
+      <p className="text-sm text-muted mb-5">
+        Configured services have no recent result. Refresh reads the last backend responses without
+        sending a chat message or running a search. Playback depends on your browser and region.
+      </p>
+      {services.error && (
+        <p role="alert" className="mb-4">
+          {services.error}
+        </p>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {tools
+          .filter((tool) => tool.path)
+          .map((tool) => {
+            const status = services.data?.[tool.id];
+            return (
+              <div key={tool.id} className="panel">
+                <h3 className="font-semibold mb-3">{tool.name}</h3>
+                {services.loading ? "Checking…" : <Availability status={status} />}
+                {status?.checkedAt && (
+                  <p className="text-xs mt-2 text-muted">
+                    Last response {new Date(status.checkedAt).toLocaleString()}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+      </div>
     </main>
   );
 }
