@@ -69,7 +69,7 @@ export default function ServerStatusPage({ state, refresh }: Server) {
       )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {tools
-          .filter((tool) => tool.path)
+          .filter((tool) => tool.kind === "website" || (tool.kind === "chat" && tool.path))
           .map((tool) => {
             const status = services.data?.[tool.id];
             return (

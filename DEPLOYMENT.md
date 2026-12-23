@@ -35,11 +35,9 @@ The [publisher’s terms](https://www.middleeasteye.net/terms-and-conditions) re
 3. Keep [vercel.json](frontent/vercel.json) in the frontend root. It routes direct loads of React pages to the application. The backend CORS allowlist remains `http://localhost:5173` and `https://ai-hub-tau-neon.vercel.app`. A new production domain or preview origin needs an explicit allowlist change before browser API calls will work.
 4. Before public launch, review the [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) and publish your application's own terms and privacy policy covering search, provider requests, retention, and embedded media. The YouTube screens link to Google's privacy policy and YouTube's terms. The [official player](https://developers.google.com/youtube/iframe_api_reference) needs browser access to YouTube and a valid HTTP referrer. Keep the origin visible to the player. Age, region and owner restrictions still apply.
 
-## Website cards
+## Remote browser
 
-The News and Video cards use normal same-tab browser navigation to `GET /api/sites/middle-east-eye` and `GET /api/sites/youtube`. The backend sends HTTP 302 to the configured website. These links work without a YouTube API key or RSS permissions. The separate internal reader and player routes still use their existing settings.
-
-To change a destination, edit [the backend allowlist](backend-server/src/config/sites.ts) and redeploy Render. For a new website, add a unique ID and HTTPS URL there and a card with `kind: "website"` and `path: "/sites/<id>"` in [the homepage catalog](frontent/src/data/aiTools.ts). The existing Vite proxy handles local navigation. Production uses `VITE_API_URL` including its `/api` suffix.
+The old website redirects are retired. The homepage opens `/browse/demo` inside AI Hub. Middle East Eye and YouTube are disabled as remote destinations. The separate existing reader and video pages keep their own API settings. See the [browser service guide](remote-browser-service/README.md) for setup, sandbox requirements, network verification and deployment. Set `VITE_BROWSER_URL` to the independent service origin in Vercel. The Express API URL and CORS configuration are unchanged.
 
 ## Verify the release
 

@@ -22,6 +22,7 @@ import ServerStatusPage from "./pages/ServerStatusPage";
 const NewsPage = lazy(() => import("./pages/NewsPage"));
 const YouTubePage = lazy(() => import("./pages/YouTubePage"));
 const WatchPage = lazy(() => import("./pages/WatchPage"));
+const RemoteBrowserPage = lazy(() => import("./pages/RemoteBrowserPage"));
 
 function Portal() {
   const theme = useTheme();
@@ -83,6 +84,7 @@ export default function App() {
       <Routes>
         <Route element={<Portal />}>
           <Route index element={<HomePage />} />
+          <Route path="browse/demo" element={<RemoteBrowserPage />} />
           <Route path="youtube" element={<YouTubePage />} />
           <Route path="youtube/watch/:videoId" element={<WatchPage />} />
           <Route path="news/middle-east-eye" element={<NewsPage />} />

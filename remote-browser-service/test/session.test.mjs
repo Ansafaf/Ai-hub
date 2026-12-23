@@ -1,0 +1,247 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
+import WebSocket from "ws";
+
+Object.assign(process.env, {
+  APP_ORIGIN: "http://localhost:5173",
+  PUBLIC_DEMO_ORIGIN: "",
+  MAX_SESSIONS: "2",
+  IDLE_SECONDS: "10",
+  SESSION_SECONDS: "60",
+  TRUST_ONE_PROXY: "false",
+});
+const { application } = await import("../dist/app.js");
+const { publicAddress, resolverRules } = await import("../dist/services/network.js");
+const { parseCommand } = await import("../dist/types/protocol.js");
+const { settings } = await import("../dist/config/settings.js");
+const origin = process.env.APP_ORIGIN;
+
+test("private networks, control injection and unapproved destinations are blocked", async () => {
+  for (const value of [
+    "127.0.0.1",
+    "10.1.2.3",
+    "::1",
+    "::ffff:127.0.0.1",
+    "169.254.169.254",
+    "168.63.129.16",
+    "100.100.100.200",
+    "172.16.1.2",
+    "192.168.1.2",
+    "fe80::1",
+    "fd00::1",
+  ])
+    assert.equal(publicAddress(value), null);
+  for (const origin of [
+    "http://localhost",
+    "https://localhost",
+    "https://127.0.0.1",
+    "https://[::1]",
+    "https://user@host.test",
+    "https://169.254.169.254",
+    "https://host.test/other",
+  ])
+    await assert.rejects(resolverRules(origin));
+  for (const value of [
+    { type: "goto", url: "http://localhost" },
+    { type: "key", key: "Control+L" },
+    { type: "resize", width: 99999, height: 600 },
+    { type: "click", x: -1, y: 0 },
+  ])
+    assert.equal(parseCommand(JSON.stringify(value)), null);
+});
+
+async function running(t) {
+  const { server, sessions } = application();
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    await sessions.shutdown();
+    server.close();
+  });
+  const base = "http://127.0.0.1:" + server.address().port + "/api/browser";
+  const call = (path, method = "GET", token = "", body, source = origin) =>
+    fetch(base + path, {
+      method,
+      headers: {
+        Origin: source,
+        "content-type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+      body: body && JSON.stringify(body),
+      redirect: "manual",
+    });
+  const create = async () => {
+    const r = await call("/sessions", "POST", "", { site: "demo" });
+    assert.equal(r.status, 201);
+    return r.json();
+  };
+  function connect(s, token = s.token, source = origin) {
+    return new WebSocket(
+      base.replace("http:", "ws:") + "/sessions/" + s.sessionId + "/stream",
+      ["hub-v1", "auth." + token],
+      { origin: source },
+    );
+  }
+  return { create, call, connect, sessions, base };
+}
+
+test(
+  "real sandboxed browsers, authenticated controls, isolation and teardown",
+  { timeout: 45000 },
+  async (t) => {
+    const { create, call, connect, sessions } = await running(t);
+    assert.equal((await call("/health")).status, 200);
+    assert.equal(
+      (await call("/sessions", "POST", "", { site: "demo" }, "https://other.test")).status,
+      403,
+    );
+    for (const body of [
+      { site: "youtube" },
+      { site: "middle-east-eye" },
+      { site: "demo", url: "http://localhost" },
+    ])
+      assert.equal((await call("/sessions", "POST", "", body)).status, 400);
+    const [a, b] = await Promise.all([create(), create()]);
+    assert.notEqual(a.token, b.token);
+    assert.equal(a.clientIp, null);
+    assert.equal((await call("/sessions", "POST", "", { site: "demo" })).status, 503);
+    const path = "/sessions/" + a.sessionId;
+    assert.equal((await call(path, "GET", b.token)).status, 404);
+    assert.equal((await call(path, "DELETE", b.token)).status, 404);
+    assert.equal((await call(path, "GET", a.token)).status, 200);
+    await assert.rejects(once(connect(a, b.token), "open"), /403/);
+    await assert.rejects(once(connect(a, a.token, "https://other.test"), "open"), /403/);
+    const ws = connect(a);
+    const frames = [];
+    ws.on("message", (data, binary) => {
+      if (binary) frames.push(data);
+    });
+    await once(ws, "open");
+    assert.equal(ws.protocol, "hub-v1");
+    await assert.rejects(once(connect(a), "open"), /403/);
+    const send = (cmd) => ws.send(JSON.stringify(cmd));
+    const remote = sessions.authorized(a.sessionId, a.token).remote;
+    const other = sessions.authorized(b.sessionId, b.token).remote;
+    assert.notEqual(remote.browser, other.browser);
+    const cdp = await remote.browser.newBrowserCDPSession();
+    const args = (await cdp.send("Browser.getBrowserCommandLine")).arguments;
+    assert(!args.includes("--no-sandbox"));
+    const { page } = remote;
+    const click = async (selector) => {
+      const box = await page.locator(selector).boundingBox(),
+        size = page.viewportSize();
+      send({
+        type: "click",
+        x: (box.x + box.width / 2) / size.width,
+        y: (box.y + box.height / 2) / size.height,
+      });
+    };
+    await click("#add");
+    await page.getByText("Clicks: 1").waitFor();
+    await click("#note");
+    for (const key of "hello") send({ type: "key", key });
+    await page.waitForFunction(() => document.querySelector("#note").value === "hello");
+    assert.equal(await other.page.locator("#note").inputValue(), "");
+    await page.evaluate(() => {
+      localStorage.setItem("test", "one");
+      document.cookie = "test=one";
+    });
+    assert.deepEqual(
+      await other.page.evaluate(() => [localStorage.getItem("test"), document.cookie]),
+      [null, ""],
+    );
+    await click("header a");
+    await page.waitForURL("**/demo/details");
+    assert.equal((await other.state()).canBack, false);
+    send({ type: "back" });
+    await page.waitForURL("**/demo/");
+    send({ type: "forward" });
+    await page.waitForURL("**/demo/details");
+    const reload = page.waitForEvent("load");
+    send({ type: "refresh" });
+    await reload;
+    send({ type: "back" });
+    await page.waitForURL("**/demo/");
+    send({ type: "resize", width: 680, height: 420 });
+    await page.waitForFunction(() => innerWidth === 680 && innerHeight === 420);
+    send({ type: "scroll", delta: 320 });
+    await page.waitForFunction(() => scrollY > 0);
+    for (let i = 0; frames.length < 2 && i < 30; i++) await delay(100);
+    assert(frames.length >= 2);
+    assert.equal(frames[0].readUInt16BE(), 0xffd8);
+    assert(!frames[0].equals(frames.at(-1)));
+    assert.equal((await remote.state()).measurement, null);
+    await assert.rejects(other.page.goto("http://127.0.0.1:4100/"), /BLOCKED/);
+    const closed = once(ws, "close");
+    assert.equal((await call(path, "DELETE", a.token)).status, 204);
+    await closed;
+    assert.equal(remote.browser.isConnected(), false);
+    assert.equal((await call(path, "GET", a.token)).status, 404);
+    assert(other.browser.isConnected());
+  },
+);
+
+test(
+  "heartbeat does not extend idle sessions and disconnect releases a slot",
+  { timeout: 30000 },
+  async (t) => {
+    const { create, call, connect } = await running(t);
+    const previous = settings.idleMs;
+    settings.idleMs = 2000;
+    t.after(() => {
+      settings.idleMs = previous;
+    });
+    const s = await create();
+    const ws = connect(s);
+    await once(ws, "open");
+    const timer = setInterval(() => ws.send(JSON.stringify({ type: "ping" })), 300);
+    t.after(() => clearInterval(timer));
+    await once(ws, "close");
+    clearInterval(timer);
+    assert.equal((await call("/sessions/" + s.sessionId, "GET", s.token)).status, 404);
+    const second = await create(),
+      socket = connect(second);
+    await once(socket, "open");
+    socket.close();
+    await once(socket, "close");
+    await delay(100);
+    assert.equal((await call("/sessions/" + second.sessionId, "GET", second.token)).status, 404);
+  },
+);
+
+test("controlled origin serves the two demo documents and confirms requests without trusting client IP headers", async (t) => {
+  const { base } = await running(t);
+  const challenge = crypto.randomUUID();
+  for (const path of ["/demo/", "/demo/details"]) {
+    const response = await fetch(new URL(path, base), {
+      headers: { "X-Demo-Challenge": challenge, "X-Forwarded-For": "untrusted" },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-demo-challenge"), challenge);
+    assert.equal(response.headers.get("x-demo-peer"), null);
+    assert.match(response.headers.get("content-security-policy"), /default-src 'none'/);
+    assert.doesNotMatch(await response.text(), /type=["']password/);
+  }
+});
+
+test("creation rate limit and absolute session expiry", { timeout: 20000 }, async (t) => {
+  const { create, call, connect, sessions } = await running(t);
+  const original = settings.lifetimeMs;
+  settings.lifetimeMs = 1400;
+  t.after(() => {
+    settings.lifetimeMs = original;
+  });
+  const session = await create();
+  const ws = connect(session);
+  await once(ws, "open");
+  const heartbeat = setInterval(() => ws.send(JSON.stringify({ type: "key", key: "Tab" })), 250);
+  t.after(() => clearInterval(heartbeat));
+  await once(ws, "close");
+  clearInterval(heartbeat);
+  assert(!sessions.authorized(session.sessionId, session.token));
+  for (let i = 0; i < 7; i++)
+    assert.equal((await call("/sessions", "POST", "", { site: "unknown" })).status, 400);
+  assert.equal((await call("/sessions", "POST", "", { site: "demo" })).status, 429);
+});

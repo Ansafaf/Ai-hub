@@ -21,25 +21,19 @@ const video = {
 };
 
 test("portal navigation, authorized news, debounced YouTube results and embed failure", async (t) => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ chromiumSandbox: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 840 } });
   page.setDefaultTimeout(5000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const searches = [];
-  const navigations = [];
   // Intercept every request, including the IFrame API. No web server or real keys required.
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
     if (url.host === "hub.test" && /^\/assets\/[\w.-]+$/.test(path))
       return route.fulfill({ path: "dist" + path });
-    // Stop at the backend endpoint. The Express suite checks the actual 302 Location.
-    if (path.startsWith("/api/sites/")) {
-      navigations.push([path, route.request().isNavigationRequest()]);
-      return route.fulfill({ contentType: "text/html", body: "Website redirect endpoint" });
-    }
     if (url.host === "hub.test" && route.request().resourceType() === "document")
       return route.fulfill({ path: "dist/index.html" });
     if (path === "/iframe_api")
@@ -101,8 +95,7 @@ test("portal navigation, authorized news, debounced YouTube results and embed fa
   await by("button", "News").click();
   assert.equal(await by("link", "Open YouTube").count(), 0);
   await page.getByTitle("Toggle theme").click();
-  await by("heading", "Middle East Eye").click();
-  await page.waitForURL("**/api/sites/middle-east-eye");
+  assert(await by("button", "Open Middle East Eye").isDisabled());
   assert.equal(page.context().pages().length, 1);
   await page.goto("https://hub.test/news/middle-east-eye");
   await by("button", "Load more").click();
@@ -118,13 +111,14 @@ test("portal navigation, authorized news, debounced YouTube results and embed fa
   await by("link", "Home").click();
   await by("button", "Video").click();
   await by("searchbox", "Search tools and services").fill("youtube");
-  await by("link", "Open YouTube").click();
-  await page.waitForURL("**/api/sites/youtube");
+  assert(await by("button", "Open YouTube").isDisabled());
+  await by("searchbox", "Search tools and services").fill("");
+  await by("button", "Browser").click();
+  await by("link", "Open Remote Browser").click();
+  await page.waitForURL("**/browse/demo");
+  await by("button", "Start session").waitFor();
+  await fits();
   assert.equal(page.context().pages().length, 1);
-  assert.deepEqual(navigations, [
-    ["/api/sites/middle-east-eye", true],
-    ["/api/sites/youtube", true],
-  ]);
   await page.goto("https://hub.test/youtube");
   const input = by("searchbox", "Search YouTube videos");
   await input.pressSequentially("ocean", { delay: 30 });

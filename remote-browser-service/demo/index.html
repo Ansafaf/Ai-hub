@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Field notes · Test site</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f5f4ed;
+        color: #20382f;
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      main {
+        max-width: 880px;
+        margin: auto;
+        padding: clamp(20px, 5vw, 55px);
+      }
+      header,
+      section {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      header {
+        border-bottom: 1px solid #bcc7bb;
+        padding-bottom: 16px;
+      }
+      small {
+        font-size: 12px;
+        text-transform: uppercase;
+        letter-spacing: 0.15em;
+        font-weight: 700;
+      }
+      a {
+        color: #23634c;
+        font-weight: 600;
+      }
+      h1 {
+        font:
+          normal clamp(36px, 5vw, 64px)/1.05 Georgia,
+          serif;
+        letter-spacing: -0.04em;
+        margin: 28px 0 12px;
+      }
+      p {
+        color: #4a6357;
+        margin: 8px 0 22px;
+      }
+      section {
+        border-radius: 18px;
+        background: #dce9d5;
+        padding: 20px;
+      }
+      input,
+      button {
+        font: inherit;
+        padding: 12px 16px;
+        border-radius: 10px;
+      }
+      button {
+        cursor: pointer;
+        color: white;
+        background: #205640;
+        border: 0;
+        font-weight: 600;
+      }
+      input {
+        display: block;
+        width: 100%;
+        border: 1px solid #9daf9e;
+        background: white;
+        color: #20382f;
+        margin-top: 8px;
+      }
+      label {
+        display: block;
+        margin: 24px 0 10px;
+        font-weight: 600;
+      }
+      footer {
+        margin-top: 55vh;
+        padding: 22px 0;
+        border-top: 1px solid #bcc7bb;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <small>Field notes · AI Hub test site</small><a href="/demo/details">Page two →</a>
+      </header>
+      <h1>Try the remote browser.</h1>
+      <p>Click the button, type a sample word, then scroll down or visit page two.</p>
+      <section><strong id="count">Clicks: 0</strong><button id="add">Add a click</button></section>
+      <label for="note">Sample text only</label>
+      <input
+        id="note"
+        type="text"
+        placeholder="Try typing hello"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="80"
+      />
+      <p>Do not enter personal information, passwords or secrets.</p>
+      <footer>End of the test page · <a href="/demo/details">Continue to page two →</a></footer>
+    </main>
+    <script>
+      const count = document.getElementById("count");
+      let clicks = 0;
+      document.getElementById("add").onclick = () => {
+        count.textContent = "Clicks: " + ++clicks;
+      };
+    </script>
+  </body>
+</html>

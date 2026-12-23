@@ -1,19 +1,17 @@
 import { Link } from "react-router-dom";
 import { ArrowRight, LockKeyhole } from "lucide-react";
 import type { Tool } from "../../data/aiTools";
-import { apiBase } from "../../services/api";
 import Availability from "../common/Availability";
 import type { ServiceStatus } from "../../hooks/useResource";
 
 export default function ToolCard({ tool: t, status }: { tool: Tool; status?: ServiceStatus }) {
-  const website = t.kind === "website";
   const action = (
     <>
       Open {t.name}
       <ArrowRight size={16} />
     </>
   );
-  const card = (
+  return (
     <article className="panel relative w-full flex flex-col gap-4 transition hover:-translate-y-1 hover:border-violet-400/60">
       <div className="flex items-center gap-3">
         <div
@@ -37,9 +35,9 @@ export default function ToolCard({ tool: t, status }: { tool: Tool; status?: Ser
       </div>
       <div className="flex items-center justify-between gap-2 flex-wrap border-t border-line pt-4 mt-1 text-xs">
         {!t.path ? (
-          <span className="text-muted">Coming Soon</span>
-        ) : website ? (
-          <span className="text-muted">External website</span>
+          <span className="text-muted">{t.kind === "website" ? "Disabled" : "Coming Soon"}</span>
+        ) : t.kind === "browser" ? (
+          <span className="text-muted">Test site only</span>
         ) : (
           <Availability status={status} />
         )}
@@ -48,8 +46,6 @@ export default function ToolCard({ tool: t, status }: { tool: Tool; status?: Ser
             <LockKeyhole size={15} />
             Open {t.name}
           </button>
-        ) : website ? (
-          <span className="primary compact">{action}</span>
         ) : (
           <Link className="primary compact after:absolute after:inset-0" to={t.path}>
             {action}
@@ -58,12 +54,4 @@ export default function ToolCard({ tool: t, status }: { tool: Tool; status?: Ser
       </div>
     </article>
   );
-  if (website && t.path) {
-    return (
-      <a className="flex rounded-[19px]" href={apiBase + t.path} aria-label={"Open " + t.name}>
-        {card}
-      </a>
-    );
-  }
-  return card;
 }

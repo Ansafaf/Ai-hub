@@ -1,0 +1,25 @@
+services:
+  browser:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:4100:4100"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 4100
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:5173}
+      PUBLIC_DEMO_ORIGIN: ${PUBLIC_DEMO_ORIGIN:-}
+      TRUST_ONE_PROXY: ${TRUST_ONE_PROXY:-false}
+      IDLE_SECONDS: ${IDLE_SECONDS:-120}
+      SESSION_SECONDS: ${SESSION_SECONDS:-600}
+      MAX_SESSIONS: ${MAX_SESSIONS:-2}
+    cpus: 2.0
+    mem_limit: 2g
+    pids_limit: 256
+    shm_size: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:size=384m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./seccomp_profile.json

@@ -1,5 +1,6 @@
 import {
   Newspaper,
+  Monitor,
   CirclePlay,
   Orbit,
   Sparkle,
@@ -16,10 +17,11 @@ export const categories = [
   "Writing",
   "News",
   "Video",
+  "Browser",
 ] as const;
 export interface Tool {
   id: string;
-  kind: "chat" | "website";
+  kind: "chat" | "website" | "browser";
   path?: string;
   name: string;
   description: string;
@@ -40,9 +42,18 @@ export const tools: Tool[] = [
     path: "/chat/claude",
   },
   {
+    kind: "browser",
+    id: "demo",
+    name: "Remote Browser",
+    path: "/browse/demo",
+    description: "Try a controlled test site in a private Chromium session on the server.",
+    categories: ["Browser"],
+    icon: Monitor,
+    color: "#9270ee",
+  },
+  {
     kind: "website",
     id: "middle-east-eye",
-    path: "/sites/middle-east-eye",
     name: "Middle East Eye",
     description: "Read the latest news, analysis and opinion from Middle East Eye.",
     categories: ["News"],
@@ -52,7 +63,6 @@ export const tools: Tool[] = [
   {
     kind: "website",
     id: "youtube",
-    path: "/sites/youtube",
     name: "YouTube",
     description: "Search for videos, watch live streams and explore channels on YouTube.",
     categories: ["Video"],
