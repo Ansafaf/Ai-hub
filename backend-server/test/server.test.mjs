@@ -94,7 +94,25 @@ test("server endpoints and provider failures", async (t) => {
     status: "unknown",
   });
   assert.equal((await lookup()).status, 429);
+  assert.equal((await request(base + "/api/health")).status, 200);
   assert.equal(mock.mock.callCount(), 4);
+
+  process.env.IPINFO_TOKEN = "backend-secret";
+  provider = () => Response.json({
+    ip: "203.0.113.20",
+    geo: { country: "Canada", country_code: "CA", region: "Ontario",
+      city: "Toronto", timezone: "America/Toronto" },
+    as: { name: "Example" },
+  });
+  const verified = await request(base + "/api/server-info?ip=192.0.2.1", {
+    headers: { "X-Forwarded-For": "192.0.2.1", "X-Real-IP": "192.0.2.1" },
+  });
+  const body = await verified.json();
+  assert.equal(body.publicIp, "203.0.113.20");
+  assert.doesNotMatch(JSON.stringify(body), /backend-secret/);
+  const [url, options] = mock.mock.calls.at(-1).arguments;
+  assert.equal(url, "https://api.ipinfo.io/lookup/me");
+  assert.deepEqual(options.headers, { Authorization: "Bearer backend-secret" });
 });
 
 test("Claude chat validates input and uses only the server API key", async (t) => {
@@ -233,4 +251,22 @@ test("IPinfo authenticates only self lookups, shares results and respects cooldo
     assert.deepEqual(options.headers, url === endpoint ? { Authorization: "Bearer test-secret" } : undefined);
   }
   assert.doesNotMatch(JSON.stringify(warnings.mock.calls), /test-secret/);
+});
+
+test("incomplete IPinfo results fall back without combining locations", async (t) => {
+  configureIPinfo(t, "backend-secret");
+  const { getServerInfo } = await import("../dist/services/serverService.js?partial");
+  t.mock.method(console, "warn", () => {});
+  const responses = [
+    { ip: "192.0.2.1", geo: { country_code: "CA", country: "Canada" } },
+    { success: true, ip: "203.0.113.10", country: "India", country_code: "IN",
+      region: "Maharashtra", city: "Mumbai", connection: { isp: "Example" },
+      timezone: { id: "Asia/Kolkata" } },
+  ];
+  const mock = t.mock.method(globalThis, "fetch", async () => Response.json(responses.shift()));
+  const result = await getServerInfo();
+  assert.equal(result.publicIp, "203.0.113.10");
+  assert.equal(result.countryCode, "IN");
+  assert.equal(mock.mock.calls[1].arguments[0], "https://ipwho.is/");
+  assert.equal(mock.mock.calls[1].arguments[1].headers, undefined);
 });

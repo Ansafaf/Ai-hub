@@ -59,15 +59,17 @@ function normalize(provider: Provider, body: unknown): ServerInfo {
   };
 }
 
-async function lookup(provider: Provider, token: string): Promise<ServerInfo> {
+async function lookup(provider: Provider, primary: Provider): Promise<ServerInfo> {
   const started = performance.now();
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   let failure = "network error";
+  // Only the self-lookup receives credentials. Never forward inbound request headers.
+  const token = provider === IPINFO ? process.env.IPINFO_TOKEN?.trim() : undefined;
   try {
     const response = await fetch(provider, {
       signal,
       redirect: "error",
-      ...(provider === IPINFO && { headers: { Authorization: `Bearer ${token}` } }),
+      ...(token && { headers: { Authorization: `Bearer ${token}` } }),
     });
     if (!response.ok) {
       failure = `HTTP ${response.status}`;
@@ -88,7 +90,7 @@ async function lookup(provider: Provider, token: string): Promise<ServerInfo> {
     const code = error instanceof VerificationError ? error.code : signal.aborted ? 504 : 502;
     console.warn("IP verification failed", {
       provider: new URL(provider).hostname,
-      attempt: provider === (token ? IPINFO : IPWHO) ? "primary" : "fallback",
+      attempt: provider === primary ? "primary" : "fallback",
       reason: code === 504 ? "timeout" : failure,
       status: code,
       elapsedMs: Math.round(performance.now() - started),
@@ -98,19 +100,19 @@ async function lookup(provider: Provider, token: string): Promise<ServerInfo> {
 }
 
 async function verify(): Promise<ServerInfo> {
-  const token = process.env.IPINFO_TOKEN?.trim() ?? "";
-  const providers: Provider[] = token ? [IPINFO, IPWHO, IPAPI] : [IPWHO, IPAPI];
+  const primary = process.env.IPINFO_TOKEN?.trim() ? IPINFO : IPWHO;
+  const providers: Provider[] = primary === IPINFO ? [IPINFO, IPWHO, IPAPI] : [IPWHO, IPAPI];
   let failure: VerificationError | undefined;
   for (const provider of providers) {
     if ((retryAt.get(provider) ?? 0) > Date.now()) continue;
     try {
-      return await lookup(provider, token);
+      return await lookup(provider, primary);
     } catch (error) {
       if (!(error instanceof VerificationError)) throw error;
       if (error.code !== 429) failure = error;
     }
   }
-  // Only rate-limit the client when neither provider could accept the lookup.
+  // Only rate-limit the client when no provider could accept the lookup.
   if (failure) throw failure;
   const earliest = Math.min(...providers.map((provider) => retryAt.get(provider) ?? Date.now()));
   throw new VerificationError(429, Math.max(1, Math.ceil((earliest - Date.now()) / 1000)));
