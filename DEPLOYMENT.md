@@ -35,6 +35,10 @@ The [publisher’s terms](https://www.middleeasteye.net/terms-and-conditions) re
 3. Keep [vercel.json](frontent/vercel.json) in the frontend root. It routes direct loads of React pages to the application. The backend CORS allowlist remains `http://localhost:5173` and `https://ai-hub-tau-neon.vercel.app`. A new production domain or preview origin needs an explicit allowlist change before browser API calls will work.
 4. Before public launch, review the [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) and publish your application's own terms and privacy policy covering search, provider requests, retention, and embedded media. The YouTube screens link to Google's privacy policy and YouTube's terms. The [official player](https://developers.google.com/youtube/iframe_api_reference) needs browser access to YouTube and a valid HTTP referrer. Keep the origin visible to the player. Age, region and owner restrictions still apply.
 
+## Optional Singapore proxy
+
+The [local proxy configuration guide](singapore-proxy/README.md) covers the authenticated TLS listener, browser session toggle, and optional Express setting for AeroLink. Both routes default to direct connections. The existing server status IP identifies the main backend.
+
 ## Remote browser
 
 The old website redirects are retired. The homepage opens `/browse/demo` inside AI Hub. Middle East Eye and YouTube are disabled as remote destinations. The separate existing reader and video pages keep their own API settings. See the [browser service guide](remote-browser-service/README.md) for setup, sandbox requirements, network verification and deployment. Set `VITE_BROWSER_URL` to the independent service origin in Vercel. The Express API URL and CORS configuration are unchanged.

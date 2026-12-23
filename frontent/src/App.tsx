@@ -11,6 +11,7 @@ import {
 import Navbar from "./components/common/Navbar";
 import SettingsModal from "./components/SettingsModal";
 import { useServerStatus, type Server } from "./hooks/useServerStatus";
+import { useRemoteBrowser, type RemoteBrowser } from "./hooks/useRemoteBrowser";
 import { useTheme } from "./hooks/useTheme";
 import { save } from "./utils/storage";
 import { tools } from "./data/aiTools";
@@ -27,8 +28,14 @@ const RemoteBrowserPage = lazy(() => import("./pages/RemoteBrowserPage"));
 function Portal() {
   const theme = useTheme();
   const server = useServerStatus();
+  const browser = useRemoteBrowser();
   const [open, set] = useState(false);
   const { pathname, hash, key } = useLocation();
+  const { close, phase } = browser;
+  useEffect(() => {
+    if (pathname !== "/browse/demo" && pathname !== "/server-status" &&
+        (phase === "starting" || phase === "connected")) close();
+  }, [pathname, close, phase]);
   useEffect(() => {
     if (hash === "#tools")
       document
@@ -53,11 +60,12 @@ function Portal() {
         settings={() => set(true)}
       />
       <Suspense fallback={<p role="status" className="py-12 text-center text-muted">Loading…</p>}>
-        <Outlet context={server} />
+        <Outlet context={{ ...server, browser }} />
       </Suspense>
       {open && (
         <SettingsModal
           theme={theme}
+          browser={browser}
           close={() => set(false)}
           clear={() => save("chats", [])}
         />
@@ -66,7 +74,7 @@ function Portal() {
   );
 }
 function ServerStatusPageWrapper() {
-  return <ServerStatusPage {...useOutletContext<Server>()} />;
+  return <ServerStatusPage {...useOutletContext<Server & { browser: RemoteBrowser }>()} />;
 }
 function Assistant() {
   const { provider } = useParams();

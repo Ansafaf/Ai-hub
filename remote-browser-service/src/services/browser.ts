@@ -3,21 +3,31 @@ import type { Command } from "../types/protocol.js";
 import { settings } from "../config/settings.js";
 import { home, protectPage, type Measurement } from "./demo.js";
 import { resolverRules } from "./network.js";
+import { proxyOptions, ProxyFailure, verifyExit } from "./singapore.js";
 
-export async function launchBrowser() {
-  const rules = await resolverRules(settings.publicOrigin);
+export async function launchBrowser(singapore = false) {
+  const directRules = await resolverRules(settings.publicOrigin);
+  const tunnel = singapore ? await proxyOptions() : undefined;
   const browser = await chromium.launch({
     chromiumSandbox: true,
+    proxy: tunnel?.proxy,
     timeout: 15000,
     args: [
       "--enable-automation",
-      "--no-proxy-server",
+      ...(tunnel ? [] : ["--no-proxy-server"]),
       "--disable-quic",
-      "--host-resolver-rules=" + rules,
+      "--host-resolver-rules=" + (tunnel?.rules ?? directRules),
     ],
     env: { PATH: process.env.PATH ?? "", HOME: "/tmp", LANG: "C.UTF-8" },
   });
   try {
+    const exit = tunnel ? await verifyExit(browser) : null;
+    async function recheck() {
+      if (!exit) return;
+      const next = await verifyExit(browser);
+      if (next.ip !== exit.ip) throw new ProxyFailure("proxy_verification");
+      Object.assign(exit, next);
+    }
     const context = await browser.newContext({
       viewport: { width: 1024, height: 600 },
       serviceWorkers: "block",
@@ -30,6 +40,7 @@ export async function launchBrowser() {
     const cdp = await context.newCDPSession(page);
     let measurement: Measurement = null;
     await protectPage(cdp, (value) => {
+      if (exit && value?.ip && value.ip !== exit.ip) throw new ProxyFailure("proxy_verification");
       measurement = value;
     });
     await page.goto(home);
@@ -90,7 +101,7 @@ export async function launchBrowser() {
           break;
       }
     }
-    return { browser, page, state, input };
+    return { browser, page, state, input, exit, recheck };
   } catch (error) {
     await browser.close();
     throw error;

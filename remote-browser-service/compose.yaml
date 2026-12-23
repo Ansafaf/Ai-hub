@@ -13,6 +13,12 @@ services:
       IDLE_SECONDS: ${IDLE_SECONDS:-120}
       SESSION_SECONDS: ${SESSION_SECONDS:-600}
       MAX_SESSIONS: ${MAX_SESSIONS:-2}
+      # Explicit opt-in. Never inherit a developer machine's corporate proxy.
+      HTTP_PROXY: ${SINGAPORE_PROXY_URL:-}
+      HTTPS_PROXY: ${SINGAPORE_PROXY_URL:-}
+      NO_PROXY: localhost,127.0.0.1
+      IPINFO_TOKEN: ${IPINFO_TOKEN:-}
+      SINGAPORE_EXIT_IP: ${SINGAPORE_EXIT_IP:-}
     cpus: 2.0
     mem_limit: 2g
     pids_limit: 256

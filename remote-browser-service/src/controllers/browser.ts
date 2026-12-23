@@ -3,6 +3,7 @@ import { sites } from "../config/settings.js";
 import { rateLimit } from "../middleware/access.js";
 import { publicAddress } from "../services/network.js";
 import type { Sessions } from "../services/sessions.js";
+import { ProxyFailure } from "../services/singapore.js";
 
 export function controllers(sessions: Sessions) {
   const starts = rateLimit(8, 30);
@@ -13,12 +14,13 @@ export function controllers(sessions: Sessions) {
       !req.body ||
       req.body.site !== "demo" ||
       !sites.demo.enabled ||
-      Object.keys(req.body).length !== 1 ||
+      (req.body.proxy !== undefined && req.body.proxy !== "singapore") ||
+      Object.keys(req.body).some((key) => key !== "site" && key !== "proxy") ||
       Object.keys(req.query).length
     )
       return res.sendStatus(400);
     try {
-      const session = await sessions.create();
+      const session = await sessions.create(req.body.proxy === "singapore");
       if (!session)
         return res.status(503).json({ message: "All browser slots are busy. Try again shortly." });
       if (res.destroyed) return void sessions.end(session);
@@ -28,9 +30,12 @@ export function controllers(sessions: Sessions) {
           sessionId: session.id,
           token: session.token,
           expiresAt: session.expires,
+          proxy: session.remote.exit,
           clientIp: publicAddress(req.ip),
         });
-    } catch {
+    } catch (error) {
+      if (error instanceof ProxyFailure)
+        return res.status(error.code === "proxy_limited" ? 429 : 503).json({ code: error.code });
       res
         .status(503)
         .json({ message: "Sandboxed Chromium or the approved test site could not start." });
@@ -49,6 +54,7 @@ export function controllers(sessions: Sessions) {
       sessionId: session.id,
       site: "demo",
       connected: Boolean(session.socket),
+      proxy: session.remote.exit,
       expiresAt: session.expires,
     });
   };

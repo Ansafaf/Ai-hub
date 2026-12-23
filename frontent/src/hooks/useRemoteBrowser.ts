@@ -7,10 +7,12 @@ type RemoteState = {
   canForward: boolean;
   measurement: { ip: string | null; elapsed: number } | null;
 };
+type Exit = { ip: string; elapsed: number; checkedAt: number };
 type Session = {
   sessionId: string;
   token: string;
   clientIp: string | null;
+  proxy?: Exit | null;
 };
 export type Control =
   | { type: "click"; x: number; y: number }
@@ -24,26 +26,38 @@ const origin =
 const base = origin.replace(/\/+$/, "") + "/api/browser/sessions";
 
 export function useRemoteBrowser() {
+  const [enabled, setEnabled] = useState(false);
+  const [exit, setExit] = useState<Exit | null>(null);
+  const [events, setEvents] = useState<string[]>([]);
+  const record = useCallback((text: string) => {
+    const event = new Date().toLocaleTimeString() + " · " + text;
+    setEvents((prev) => [...prev.slice(-7), event]);
+  }, []);
   const [phase, setPhase] = useState<Phase>("idle");
   const [error, setError] = useState("");
   const [state, setState] = useState<RemoteState>();
   const [clientIp, setClientIp] = useState<string | null>(null);
   const [latency, setLatency] = useState<number>();
   const [frame, setFrame] = useState("");
-  const release = useRef<(() => void) | null>(null);
+  const release = useRef<((switching?: boolean) => Promise<void>) | null>(null);
   const socket = useRef<WebSocket | null>(null);
 
   const send = useCallback((control: Control) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(control));
   }, []);
-  const close = useCallback(() => {
-    release.current?.();
+  const reset = useCallback(() => {
+    setExit(null);
     setFrame("");
     setState(undefined);
     setClientIp(null);
     setLatency(undefined);
     setPhase("closed");
   }, []);
+  const close = useCallback(() => {
+    void release.current?.();
+    reset();
+    record("Session closed");
+  }, [record, reset]);
   useEffect(() => {
     window.addEventListener("pagehide", close);
     return () => {
@@ -52,10 +66,11 @@ export function useRemoteBrowser() {
     };
   }, [close]);
 
-  const start = async () => {
+  const launch = async (proxied: boolean, previous?: Promise<void>) => {
     if (release.current) return;
     setPhase("starting");
     setError("");
+    record(proxied ? "Requesting Singapore verification" : "Starting a direct session");
     const abort = new AbortController();
     let session: Session | undefined;
     let ws: WebSocket | undefined;
@@ -66,39 +81,51 @@ export function useRemoteBrowser() {
       () => fail("The remote browser took too long to start."),
       30000,
     );
-    release.current = () => {
+    release.current = async (switching = false) => {
       release.current = null;
       abort.abort();
       clearTimeout(deadline);
       clearInterval(heartbeat);
       if (blob) URL.revokeObjectURL(blob);
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "close" }));
-      ws?.close();
       socket.current = null;
-      if (session && !ws)
-        void fetch(base + "/" + session.sessionId, {
+      if (session && (switching || !ws))
+        await fetch(base + "/" + session.sessionId, {
           method: "DELETE",
           headers: { Authorization: "Bearer " + session.token },
           redirect: "error",
           keepalive: true,
+          signal: AbortSignal.timeout(5000),
         }).catch(() => {});
+      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "close" }));
+      ws?.close();
     };
     function fail(message: string) {
       if (abort.signal.aborted) return;
-      close();
+      void release.current?.();
+      reset();
+      record(message);
       setError(message);
       setPhase("error");
     }
     try {
+      if (previous) await previous;
+      if (abort.signal.aborted) return;
       if (!origin) return fail("This deployment has no browser service configured.");
       const response = await fetch(base, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ site: "demo" }),
+        body: JSON.stringify(proxied ? { site: "demo", proxy: "singapore" } : { site: "demo" }),
         redirect: "error",
         signal: abort.signal,
       });
-      if (!response.ok)
+      if (!response.ok) {
+        const details = await response.json().catch(() => null);
+        if (details?.code === "proxy_config")
+          return fail("Singapore proxy settings are missing or invalid on the browser server.");
+        if (details?.code === "proxy_limited")
+          return fail("IP verification is rate limited. Try again later.");
+        if (details?.code === "proxy_verification")
+          return fail("Could not verify a Singapore exit IP. The session was blocked.");
         return fail(
           response.status === 429
             ? "Session limit reached. Try again in a minute."
@@ -106,8 +133,11 @@ export function useRemoteBrowser() {
               ? "The browser is busy or could not start. Try again shortly."
               : "The browser service refused this request.",
         );
+      }
       session = (await response.json()) as Session;
       if (abort.signal.aborted) return;
+      if (proxied && !session.proxy?.ip) return fail("No verified Singapore exit was returned.");
+      if (proxied && session.proxy) setExit(session.proxy);
       setClientIp(session.clientIp);
       const url = new URL(base + "/" + session.sessionId + "/stream");
       url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -115,6 +145,8 @@ export function useRemoteBrowser() {
       ws = connection;
       socket.current = connection;
       connection.onopen = () => {
+        if (abort.signal.aborted) return;
+        record("Browser stream connected");
         const ping = () => {
           if (connection.readyState !== WebSocket.OPEN) return;
           if (lastPing) return fail("The browser stopped responding.");
@@ -136,6 +168,16 @@ export function useRemoteBrowser() {
           return;
         }
         const message = JSON.parse(event.data);
+        if (message.type === "proxy" && proxied && message.exit?.ip) {
+          setExit(message.exit);
+          record(
+            "Singapore verified by IPinfo · " +
+              message.exit.ip +
+              " · " +
+              message.exit.elapsed +
+              " ms",
+          );
+        }
         if (message.type === "state") setState(message);
         if (message.type === "pong") {
           setLatency(Math.round(performance.now() - lastPing));
@@ -147,11 +189,42 @@ export function useRemoteBrowser() {
       connection.onclose = (event) => {
         if (abort.signal.aborted) return;
         if (event.code === 1000) close();
+        else if (event.code === 4003) fail("Singapore verification was lost. Session closed.");
         else fail("Browser connection lost. Start a new session.");
       };
     } catch {
       fail("Could not reach the browser service. Check its address and status.");
     }
   };
-  return { phase, error, frame, clientIp, latency, state, start, close, send };
+  function toggle() {
+    if (phase === "starting") return;
+    setEnabled(!enabled);
+    if (phase === "connected") {
+      // A Playwright proxy belongs to a browser process. Release the old slot
+      // before requesting a fresh isolated process, even on one-slot hosts.
+      const previous = release.current?.(true);
+      reset();
+      record("Restarting the browser to change route");
+      void launch(!enabled, previous);
+    } else if (phase === "error") {
+      reset();
+      setError("");
+    }
+  }
+  const proxy = { enabled, toggle, exit, switching: phase === "starting" };
+  return {
+    phase,
+    error,
+    frame,
+    clientIp,
+    latency,
+    state,
+    start: () => launch(enabled),
+    close,
+    send,
+    proxy,
+    events,
+  };
 }
+
+export type RemoteBrowser = ReturnType<typeof useRemoteBrowser>;

@@ -164,11 +164,15 @@ test(
     await reload;
     send({ type: "back" });
     await page.waitForURL("**/demo/");
+    const beforeResize = frames.length;
     send({ type: "resize", width: 680, height: 420 });
     await page.waitForFunction(() => innerWidth === 680 && innerHeight === 420);
     send({ type: "scroll", delta: 320 });
     await page.waitForFunction(() => scrollY > 0);
-    for (let i = 0; frames.length < 2 && i < 30; i++) await delay(100);
+    // The two-page navigation can return to precisely the first image. Wait
+    // until Chromium has delivered the newly resized viewport.
+    for (let i = 0; i < 30 && !frames.slice(beforeResize).some((f) => !f.equals(frames[0])); i++)
+      await delay(100);
     assert(frames.length >= 2);
     assert.equal(frames[0].readUInt16BE(), 0xffd8);
     assert(!frames[0].equals(frames.at(-1)));
@@ -245,3 +249,87 @@ test("creation rate limit and absolute session expiry", { timeout: 20000 }, asyn
     assert.equal((await call("/sessions", "POST", "", { site: "unknown" })).status, 400);
   assert.equal((await call("/sessions", "POST", "", { site: "demo" })).status, 429);
 });
+
+test("only a server configured proxy and a verified public Singapore result are allowed", async (t) => {
+  const { proxyOptions, singaporeAddress } = await import("../dist/services/singapore.js");
+  const env = {
+    IPINFO_TOKEN: "test-only",
+    HTTPS_PROXY: "http://user:pass%40word@127.0.0.1:9001",
+    NO_PROXY: "localhost,127.0.0.1",
+  };
+  const { proxy } = await proxyOptions(env);
+  assert.equal(proxy.server, "http://127.0.0.1:9001");
+  assert.equal(proxy.password, "pass@word");
+  const tls = await proxyOptions({ ...env, HTTPS_PROXY: "https://user:pass@1.1.1.1:8388" });
+  assert.equal(tls.proxy.server, "https://1.1.1.1:8388");
+  assert.equal(tls.rules, "EXCLUDE 1.1.1.1, MAP * ~NOTFOUND");
+  for (const overrides of [
+    { HTTPS_PROXY: "http://user:password@example.test:8388" },
+    { HTTPS_PROXY: "https://example.test:8388" },
+    { HTTP_PROXY: "http://another.test" },
+    { NO_PROXY: "*" },
+    { NO_PROXY: "api.ipinfo.io" },
+    { IPINFO_TOKEN: "" },
+  ])
+    await assert.rejects(proxyOptions({ ...env, ...overrides }), { code: "proxy_config" });
+  for (const data of [
+    null,
+    { ip: "127.0.0.1", country_code: "SG" },
+    { ip: "1.1.1.1", country_code: "US" },
+    { ip: "8.8.8.8", country_code: "SG" },
+    { ip: "1.1.1.1", country_code: "SG", bogon: true },
+  ])
+    assert.throws(() => singaporeAddress(data, "1.1.1.1"));
+  assert.equal(singaporeAddress({ ip: "1.1.1.1", country_code: "SG" }, "1.1.1.1"), "1.1.1.1");
+  const { call } = await running(t);
+  for (const proxy of ["http://localhost:3000", true, { server: "https://proxy.test" }]) {
+    const result = await call("/sessions", "POST", "", { site: "demo", proxy });
+    assert.equal(result.status, 400);
+  }
+});
+
+test(
+  "real Chromium uses authenticated CONNECT and refuses a session when the tunnel fails",
+  { timeout: 25000 },
+  async (t) => {
+    const { createServer } = await import("node:http");
+    const proxy = createServer();
+    const destinations = [];
+    let authenticated = false;
+    proxy.on("connect", (req, socket) => {
+      destinations.push(req.url);
+      if (!req.headers["proxy-authorization"]) {
+        socket.end(
+          'HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="AI Hub"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n',
+        );
+      } else {
+        authenticated =
+          req.headers["proxy-authorization"] ===
+          "Basic " + Buffer.from("test:only").toString("base64");
+        socket.end("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n");
+      }
+    });
+    proxy.listen(0, "127.0.0.1");
+    await once(proxy, "listening");
+    const saved = { ...process.env };
+    t.after(() => {
+      proxy.close();
+      process.env = saved;
+    });
+    const { call } = await running(t);
+    const request = () => call("/sessions", "POST", "", { site: "demo", proxy: "singapore" });
+    process.env.IPINFO_TOKEN = "";
+    assert.deepEqual(await (await request()).json(), { code: "proxy_config" });
+    Object.assign(process.env, {
+      IPINFO_TOKEN: "local-test-only",
+      SINGAPORE_PROXY_URL: "http://test:only@127.0.0.1:" + proxy.address().port,
+      NO_PROXY: "localhost,127.0.0.1",
+    });
+    const result = await request();
+    assert.equal(result.status, 503);
+    assert.deepEqual(await result.json(), { code: "proxy_verification" });
+    assert(destinations.includes("api.ipinfo.io:443"));
+    assert(authenticated);
+    assert.equal((await call("/health")).status, 200);
+  },
+);

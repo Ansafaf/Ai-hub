@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { Monitor } from "lucide-react";
-import { useRemoteBrowser } from "../hooks/useRemoteBrowser";
+import { useOutletContext } from "react-router-dom";
+import type { RemoteBrowser } from "../hooks/useRemoteBrowser";
 import BrowserToolbar from "../components/browser/BrowserToolbar";
 import BrowserViewport from "../components/browser/BrowserViewport";
 import ConnectionIndicator from "../components/browser/ConnectionIndicator";
 import BrowserLoadingScreen from "../components/browser/BrowserLoadingScreen";
 
 export default function RemoteBrowserPage() {
-  const { phase, frame, start, close, send, clientIp, latency, state, error } = useRemoteBrowser();
+  const { browser } = useOutletContext<{ browser: RemoteBrowser }>();
+  const { phase, frame, start, close, send, clientIp, latency, state, error, proxy, events } =
+    browser;
   const host = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const connected = phase === "connected";
@@ -21,7 +24,7 @@ export default function RemoteBrowserPage() {
   }, [connected]);
   const metrics = [
     ["Client public IP", clientIp],
-    ["Chromium outgoing IP", state?.measurement?.ip],
+    ["Chromium outgoing IP", proxy.exit?.ip ?? state?.measurement?.ip],
     ["Browser connection RTT", latency === undefined ? null : latency + " ms"],
     [
       "Test page request",
@@ -36,6 +39,14 @@ export default function RemoteBrowserPage() {
         </h1>
         <ConnectionIndicator phase={phase} />
       </div>
+      <p className="mb-4 text-sm text-muted">
+        {proxy.enabled
+          ? connected && proxy.exit
+            ? "Singapore proxy connected · IPinfo verified"
+            : "Singapore proxy selected · Verification required"
+          : "Direct connection selected"}{" "}
+        · Change in Settings
+      </p>
       <div
         ref={host}
         className={
@@ -83,9 +94,19 @@ export default function RemoteBrowserPage() {
           <p className="text-sm text-muted">
             {state?.measurement
               ? "The controlled endpoint confirmed a request from remote Chromium. Client and browser IPs may match on a shared network."
-              : "Chromium loaded the bundled test site without public network access. Public addresses require a publicly reachable test service."}
+              : "The demo pages are bundled locally. Only an enabled proxy makes an external IP check."}
           </p>
         </>
+      )}
+      {events.length > 0 && (
+        <section className="mt-6 panel">
+          <h2 className="font-semibold">Connection log</h2>
+          <ol role="log" className="mt-3 text-sm text-muted space-y-1 break-words">
+            {events.map((entry, index) => (
+              <li key={index}>{entry}</li>
+            ))}
+          </ol>
+        </section>
       )}
     </main>
   );

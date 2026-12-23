@@ -1,4 +1,5 @@
 import { isAeroLinkConfigured } from "./aerolinkService.js";
+import { gatewayRoute } from "./gatewayProxy.js";
 
 export class ServiceError extends Error {
   constructor(
@@ -14,14 +15,16 @@ type Service = "claude" | "youtube" | "middle-east-eye";
 type Observation = {
   state: "available" | "limited" | "unavailable";
   checkedAt: string;
+  responseMs?: number;
 };
 const recent = new Map<Service, Observation>();
 const cooldown = new Map<Service, number>();
 
-export function observe(service: Service, status: number) {
+export function observe(service: Service, status: number, responseMs?: number) {
   recent.set(service, {
     state: status === 429 ? "limited" : status >= 400 ? "unavailable" : "available",
     checkedAt: new Date(Date.now()).toISOString(),
+    ...(responseMs !== undefined && { responseMs }),
   });
 }
 
@@ -38,7 +41,9 @@ export function services() {
     return { state: "ready" };
   };
   return {
-    claude: isAeroLinkConfigured() ? status("claude") : { state: "unconfigured" },
+    claude: isAeroLinkConfigured()
+      ? { ...status("claude"), route: gatewayRoute() }
+      : { state: "unconfigured" },
     youtube: process.env.YOUTUBE_API_KEY?.trim() ? status("youtube") : { state: "unconfigured" },
     "middle-east-eye":
       process.env.MEE_FEED_AUTHORIZED === "true"

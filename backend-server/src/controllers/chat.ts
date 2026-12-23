@@ -46,12 +46,13 @@ export const chat: RequestHandler<
     return res.status(413).json({ message: "Conversation too long." });
 
   const controller = new AbortController();
+  const started = performance.now();
   const cancel = () => controller.abort();
   res.once("close", cancel);
   try {
     const reply = await sendMessages(messages, controller.signal);
     if (controller.signal.aborted) return;
-    observe("claude", 200);
+    observe("claude", 200, Math.round(performance.now() - started));
     res.json({ reply });
   } catch (error) {
     if (controller.signal.aborted) return;

@@ -19,11 +19,11 @@ export class Sessions {
   private active = 0;
   private stopped = false;
 
-  async create() {
+  async create(singapore = false) {
     if (this.stopped || this.active >= settings.maxSessions) return null;
     this.active++;
     try {
-      const remote = await launchBrowser();
+      const remote = await launchBrowser(singapore);
       if (this.stopped) {
         await remote.browser.close();
         this.active--;
@@ -84,10 +84,12 @@ export class Sessions {
     const { remote } = session;
     let stopped = false;
     let timer: NodeJS.Timeout;
+    let verification: NodeJS.Timeout | undefined;
     const stop = () => {
       if (stopped) return;
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(verification);
       void this.end(session);
     };
     socket.on("close", stop);
@@ -95,6 +97,18 @@ export class Sessions {
     const send = (value: unknown) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value));
     };
+    function reportExit() {
+      if (stopped || !remote.exit) return;
+      send({ type: "proxy", exit: remote.exit });
+      verification = setTimeout(() => {
+        void remote.recheck().then(reportExit, () => {
+          if (stopped) return;
+          socket.close(4003, "Proxy verification failed");
+          stop();
+        });
+      }, 60000);
+    }
+    reportExit();
     // One encoder per session. Drop redundant frames and wait for slow clients.
     let previous: Buffer | undefined;
     let previousState = "";

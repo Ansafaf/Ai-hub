@@ -77,7 +77,7 @@ export function useChat() {
       const errors: Record<number, string> = {
         400: "Claude rejected the request. Check your API credits and conversation length.",
         401: "Claude authentication failed. Check the server configuration.",
-        503: "Claude is not configured on the server.",
+        503: "The Claude service or its network connection is unavailable.",
         403: "Your API key lacks access to this Claude model.",
         413: "Conversation too long. Start a new chat.",
         429: "Claude rate limit reached. Try again later.",

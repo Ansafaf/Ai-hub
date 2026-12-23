@@ -1,4 +1,6 @@
 import { RefreshCw } from "lucide-react";
+import { Link } from "react-router-dom";
+import type { RemoteBrowser } from "../hooks/useRemoteBrowser";
 import type { Server } from "../hooks/useServerStatus";
 import Availability from "../components/common/Availability";
 import { tools } from "../data/aiTools";
@@ -9,8 +11,14 @@ function detail(value?: string) {
   return typeof value === "string" ? value.trim() || "N/A" : "N/A";
 }
 
-export default function ServerStatusPage({ state, refresh }: Server) {
+export default function ServerStatusPage({
+  state,
+  refresh,
+  browser,
+}: Server & { browser: RemoteBrowser }) {
   const services = useServices();
+  const { proxy, phase } = browser;
+  const verified = phase === "connected" && proxy.enabled && proxy.exit;
   const { info, latency, time, locationError } = state;
   const fields = [
     ["Backend connection", <ServerIndicator state={state} />],
@@ -57,6 +65,26 @@ export default function ServerStatusPage({ state, refresh }: Server) {
         The backend requests Claude replies, news and YouTube metadata. Your browser loads images
         and embedded video directly from the providers using your own connection.
       </p>
+      <section className="panel mt-6">
+        <div className="flex items-center justify-between flex-wrap gap-3">
+          <h2 className="font-semibold">Singapore proxy · Remote browser</h2>
+          <span className={verified ? "text-emerald-500" : "text-muted"}>
+            {verified
+              ? "Connected"
+              : proxy.enabled && proxy.switching
+                ? "Verifying…"
+                : "Disconnected"}
+          </span>
+        </div>
+        <p className="text-sm text-muted my-2 break-words">
+          {verified
+            ? `IPinfo verified ${verified.ip} at ${new Date(verified.checkedAt).toLocaleTimeString()} · ${verified.elapsed} ms`
+            : "This indicator follows the remote browser session in this tab."}
+        </p>
+        <Link to="/browse/demo" className="text-sm underline">
+          Open remote browser
+        </Link>
+      </section>
       <h2 className="text-2xl font-semibold mt-10 mb-2">Service availability</h2>
       <p className="text-sm text-muted mb-5">
         Configured services have no recent result. Refresh reads the last backend responses without
@@ -76,6 +104,18 @@ export default function ServerStatusPage({ state, refresh }: Server) {
               <div key={tool.id} className="panel">
                 <h3 className="font-semibold mb-3">{tool.name}</h3>
                 {services.loading ? "Checking…" : <Availability status={status} />}
+                {status?.route && (
+                  <p className="text-sm text-muted mt-2">
+                    {status.route === "direct"
+                      ? "Direct server connection"
+                      : status.route === "verified"
+                        ? "Singapore proxy verified"
+                        : "Singapore proxy unverified"}
+                  </p>
+                )}
+                {status?.responseMs !== undefined && (
+                  <p className="text-xs mt-2 text-muted">Last reply took {status.responseMs} ms</p>
+                )}
                 {status?.checkedAt && (
                   <p className="text-xs mt-2 text-muted">
                     Last response {new Date(status.checkedAt).toLocaleString()}

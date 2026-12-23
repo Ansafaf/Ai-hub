@@ -29,9 +29,14 @@ const send = (signal = new AbortController().signal) => sendMessages(history, si
 
 function setup(t, gateway) {
   const initial = { ...process.env };
-  Object.assign(process.env, settings);
+  Object.assign(process.env, settings, { AEROLINK_PROXY_URL: "" });
   t.after(() => {
-    for (const key of Object.keys(settings)) {
+    for (const key of [
+      ...Object.keys(settings),
+      "AEROLINK_PROXY_URL",
+      "IPINFO_TOKEN",
+      "SINGAPORE_EXIT_IP",
+    ]) {
       if (initial[key] === undefined) delete process.env[key];
       else process.env[key] = initial[key];
     }
@@ -208,6 +213,9 @@ test("POST /api/chat validates history and isolates client overrides, gateway fa
   assert.equal(options.headers.authorization, undefined);
   assert.equal(JSON.parse(options.body).model, settings.AEROLINK_MODEL);
   assert.equal(await state(), "available");
+  const status = await (await request(base + "/services")).json();
+  assert.equal(status.claude.route, "direct");
+  assert(Number.isFinite(status.claude.responseMs));
   const privateData = "Private question server-secret browser-secret Authorization";
   gateway = () => {
     throw new Error(privateData);
@@ -267,4 +275,60 @@ test("chat limiter enforces a rolling window and ignores forged X-Forwarded-For"
   now = 60000;
   attempt(14);
   assert.equal(allowed, 13);
+});
+
+test("only verified Singapore routing can send chat when an HTTPS proxy is selected", async (t) => {
+  const { gatewayRoute } = await import("../dist/services/gatewayProxy.js");
+  const mock = setup(t, async (url, opts) => {
+    assert(opts.dispatcher);
+    if (url === "https://api.ipinfo.io/lite/me") {
+      assert.equal(opts.headers.Authorization, "Bearer test-token");
+      assert(!opts.body);
+      assert(!opts.headers["x-api-key"]);
+      return Response.json({ ip: "1.1.1.1", country_code: "SG" });
+    }
+    assert.equal(url, "https://www.aerolink.ink/v1/messages");
+    assert.equal(opts.headers.Authorization, undefined);
+    return reply();
+  });
+  Object.assign(process.env, {
+    AEROLINK_PROXY_URL: "https://user:test-secret@proxy.test:8388",
+    IPINFO_TOKEN: "test-token",
+    SINGAPORE_EXIT_IP: "1.1.1.1",
+  });
+  assert.equal(gatewayRoute(), "unverified");
+  assert.deepEqual(await Promise.all([send(), send()]), ["One\nTwo", "One\nTwo"]);
+  assert.equal(mock.callCount(), 3);
+  assert.equal(gatewayRoute(), "verified");
+  const dispatcher = mock.calls[0].arguments[1].dispatcher;
+  assert(mock.calls.every(({ arguments: args }) => args[1].dispatcher === dispatcher));
+});
+
+test("bad settings, rate limits, IP mismatch and non-SG results block both chat and direct fallback", async (t) => {
+  let body = { country_code: "US", ip: "1.1.1.1" };
+  const mock = setup(t, async (url) => {
+    assert.equal(url, "https://api.ipinfo.io/lite/me");
+    return body
+      ? Response.json(body)
+      : new Response("", { status: 429, headers: { "Retry-After": "10" } });
+  });
+  process.env.IPINFO_TOKEN = "test-token";
+  process.env.AEROLINK_PROXY_URL = "http://user:test@unsafe.test";
+  await assert.rejects(send(), { status: 503, reason: "proxy" });
+  assert.equal(mock.callCount(), 0);
+  process.env.AEROLINK_PROXY_URL = "https://user:test@wrong-region.test";
+  await assert.rejects(send(), { status: 503, reason: "proxy" });
+  process.env.AEROLINK_PROXY_URL = "https://user:test@private-address.test";
+  process.env.SINGAPORE_EXIT_IP = "";
+  body = { country_code: "SG", ip: "127.0.0.1" };
+  await assert.rejects(send(), { status: 503, reason: "proxy" });
+  process.env.AEROLINK_PROXY_URL = "https://user:test@wrong-address.test";
+  process.env.SINGAPORE_EXIT_IP = "8.8.8.8";
+  body = { country_code: "SG", ip: "1.1.1.1" };
+  await assert.rejects(send(), { status: 503, reason: "proxy" });
+  process.env.AEROLINK_PROXY_URL = "https://user:test@limited.test";
+  body = null;
+  await assert.rejects(send(), { status: 503, reason: "proxy" });
+  await assert.rejects(send(), { status: 503, reason: "proxy" });
+  assert.equal(mock.callCount(), 4);
 });

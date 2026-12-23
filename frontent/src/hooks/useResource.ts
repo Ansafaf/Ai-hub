@@ -5,6 +5,8 @@ import api from "../services/api";
 export interface ServiceStatus {
   state: "ready" | "available" | "unavailable" | "limited" | "unconfigured" | "permission" | "demo";
   checkedAt?: string;
+  responseMs?: number;
+  route?: "direct" | "verified" | "unverified";
 }
 
 function message(error: unknown) {

@@ -1,3 +1,5 @@
+import { gatewayTransport } from "./gatewayProxy.js";
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -34,6 +36,7 @@ const failures = {
   limited: [429, "Chat is rate limited. Please try again later."],
   gateway: [502, "The chat gateway request failed."],
   unavailable: [503, "The chat gateway is temporarily unavailable."],
+  proxy: [503, "The Singapore connection could not be verified. No chat was sent."],
   timeout: [504, "The chat gateway timed out."],
   invalid: [502, "The chat gateway returned an invalid or empty reply."],
 } as const;
@@ -110,7 +113,14 @@ export async function sendMessages(
   const signal = AbortSignal.any([cancelled, AbortSignal.timeout(85_000)]);
   try {
     signal.throwIfAborted();
+    const transport = process.env.AEROLINK_PROXY_URL?.trim()
+      ? await gatewayTransport().catch(() => {
+          throw new AeroLinkError("proxy");
+        })
+      : {};
+    signal.throwIfAborted();
     const response = await fetch(config.endpoint, {
+      ...transport,
       method: "POST",
       redirect: "error",
       signal,
