@@ -5,7 +5,7 @@
   "main": "dist/server.js",
   "scripts": {
     "test": "npm run build && node --test test/*.test.mjs",
-    "dev": "nodemon src/server",
+    "dev": "nodemon --watch src --ext ts --exec 'npm run build && npm start'",
     "build": "tsc",
     "start": "node dist/server.js"
   },
