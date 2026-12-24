@@ -20,6 +20,34 @@ const video = {
   publishedAt: "2026-02-01T00:00:00Z",
 };
 
+test("Middle East Eye occupies the viewport and provides a fading return link", async (t) => {
+  const browser = await chromium.launch({ chromiumSandbox: true });
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.host === "hub.test" && /^\/assets\/[\w.-]+$/.test(url.pathname))
+      return route.fulfill({ path: "dist" + url.pathname });
+    if (url.host === "hub.test" && route.request().resourceType() === "document")
+      return route.fulfill({ path: "dist/index.html" });
+    return route.abort();
+  });
+  for (const viewport of [{ width: 390, height: 840 }, { width: 1280, height: 800 }]) {
+    await page.setViewportSize(viewport);
+    await page.goto("https://hub.test/browse/middle-east-eye");
+    const main = page.locator("main");
+    await main.waitFor();
+    const box = await main.boundingBox();
+    assert.deepEqual(box, { x: 0, y: 0, ...viewport });
+    assert.equal(await page.locator("nav").count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth <= innerWidth), true);
+    const back = page.getByRole("link", { name: "Back to AI Hub" });
+    assert.equal(await back.getAttribute("href"), "/");
+    await page.waitForTimeout(3400);
+    assert.equal(await back.evaluate((element) => getComputedStyle(element).opacity), "0");
+  }
+});
+
 test("portal navigation, authorized news, debounced YouTube results and embed failure", async (t) => {
   const browser = await chromium.launch({ chromiumSandbox: true });
   t.after(() => browser.close());

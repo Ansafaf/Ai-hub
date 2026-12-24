@@ -31,6 +31,7 @@ function Portal() {
   const browser = useRemoteBrowser();
   const [open, set] = useState(false);
   const { pathname, hash, key } = useLocation();
+  const immersive = pathname === "/browse/middle-east-eye";
   const { close, phase } = browser;
   useEffect(() => {
     if (!/^\/browse\/(demo|middle-east-eye)$/.test(pathname) && pathname !== "/server-status" &&
@@ -53,12 +54,12 @@ function Portal() {
         "portal min-h-dvh bg-main text-ink " + (theme.light ? "light" : "")
       }
     >
-      <Navbar
+      {!immersive && <Navbar
         state={server.state}
         light={theme.light}
         toggle={() => theme.setLight(!theme.light)}
         settings={() => set(true)}
-      />
+      />}
       <Suspense fallback={<p role="status" className="py-12 text-center text-muted">Loading…</p>}>
         <Outlet context={{ ...server, browser }} />
       </Suspense>

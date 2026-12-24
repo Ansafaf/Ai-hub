@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Monitor } from "lucide-react";
-import { useLocation, useOutletContext } from "react-router-dom";
+import { ArrowLeft, Monitor } from "lucide-react";
+import { Link, useLocation, useOutletContext } from "react-router-dom";
 import type { RemoteBrowser } from "../hooks/useRemoteBrowser";
 import BrowserToolbar from "../components/browser/BrowserToolbar";
 import BrowserViewport from "../components/browser/BrowserViewport";
@@ -23,6 +23,21 @@ export default function RemoteBrowserPage() {
   const host = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const connected = phase === "connected";
+  const [backVisible, setBackVisible] = useState(true);
+  const hideTimer = useRef<number | undefined>(undefined);
+  const showBack = () => {
+    setBackVisible(true);
+    window.clearTimeout(hideTimer.current);
+    hideTimer.current = window.setTimeout(() => setBackVisible(false), 3000);
+  };
+  useEffect(() => {
+    if (site !== "middle-east-eye") return;
+    const timer = window.setTimeout(() => setBackVisible(false), 3000);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(hideTimer.current);
+    };
+  }, [site]);
   useEffect(() => {
     const update = () => setFullscreen(document.fullscreenElement === host.current);
     document.addEventListener("fullscreenchange", update);
@@ -40,6 +55,25 @@ export default function RemoteBrowserPage() {
       state?.measurement ? state.measurement.elapsed + " ms" : "Bundled locally",
     ],
   ];
+  if (site === "middle-east-eye") {
+    return (
+      <main className="fixed inset-0 z-50 w-screen h-dvh overflow-hidden bg-black flex flex-col" onPointerMove={showBack} onPointerDown={showBack}>
+        {connected ? (
+          <BrowserViewport frame={frame} send={send} touchScroll />
+        ) : (
+          <BrowserLoadingScreen phase={phase} error={error} site={site} start={() => start(site)} close={close} />
+        )}
+        <Link
+          to="/"
+          aria-label="Back to AI Hub"
+          onFocus={showBack}
+          className={"absolute top-3 left-3 z-10 grid place-items-center w-10 h-10 rounded-full bg-black/70 text-white shadow-lg transition-opacity focus:opacity-100 hover:opacity-100 " + (backVisible ? "opacity-80" : "opacity-0")}
+        >
+          <ArrowLeft size={19} />
+        </Link>
+      </main>
+    );
+  }
   return (
     <main className="max-w-6xl mx-auto px-4 py-8">
       <div className="flex flex-wrap gap-3 items-center justify-between mb-5">
@@ -70,7 +104,7 @@ export default function RemoteBrowserPage() {
               canBack={!!state?.canBack}
               canForward={!!state?.canForward}
               title={state?.title ?? "Test site"}
-              search={site === "middle-east-eye"}
+              search={false}
               send={send}
               close={close}
               fullscreen={fullscreen}
