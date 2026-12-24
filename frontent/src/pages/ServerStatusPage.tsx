@@ -1,5 +1,4 @@
 import { RefreshCw } from "lucide-react";
-import { Link } from "react-router-dom";
 import type { RemoteBrowser } from "../hooks/useRemoteBrowser";
 import type { Server } from "../hooks/useServerStatus";
 import Availability from "../components/common/Availability";
@@ -81,9 +80,6 @@ export default function ServerStatusPage({
             ? `IPinfo verified ${verified.ip} at ${new Date(verified.checkedAt).toLocaleTimeString()} · ${verified.elapsed} ms`
             : "This indicator follows the remote browser session in this tab."}
         </p>
-        <Link to="/browse/demo" className="text-sm underline">
-          Open remote browser
-        </Link>
       </section>
       <h2 className="text-2xl font-semibold mt-10 mb-2">Service availability</h2>
       <p className="text-sm text-muted mb-5">

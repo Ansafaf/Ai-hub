@@ -1,6 +1,5 @@
 import {
   Newspaper,
-  Monitor,
   CirclePlay,
   Orbit,
   Sparkle,
@@ -17,11 +16,10 @@ export const categories = [
   "Writing",
   "News",
   "Video",
-  "Browser",
 ] as const;
 export interface Tool {
   id: string;
-  kind: "chat" | "website" | "browser";
+  kind: "chat" | "website";
   path?: string;
   name: string;
   description: string;
@@ -40,16 +38,6 @@ export const tools: Tool[] = [
     icon: Logo,
     color: "#D97757",
     path: "/chat/claude",
-  },
-  {
-    kind: "browser",
-    id: "demo",
-    name: "Remote Browser",
-    path: "/browse/demo",
-    description: "Try a controlled test site in a private Chromium session on the server.",
-    categories: ["Browser"],
-    icon: Monitor,
-    color: "#9270ee",
   },
   {
     kind: "website",

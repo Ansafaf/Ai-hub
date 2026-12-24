@@ -1,4 +1,12 @@
 @import "tailwindcss";
+.remote-mobile-keyboard {
+  display: none;
+}
+@media (pointer: coarse) {
+  .remote-mobile-keyboard {
+    display: block;
+  }
+}
 @theme inline {
   --color-main: var(--main);
   --color-side: var(--side);

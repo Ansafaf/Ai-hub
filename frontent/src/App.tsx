@@ -93,7 +93,7 @@ export default function App() {
       <Routes>
         <Route element={<Portal />}>
           <Route index element={<HomePage />} />
-          <Route path="browse/demo" element={<RemoteBrowserPage />} />
+          {import.meta.env.DEV && <Route path="browse/demo" element={<RemoteBrowserPage />} />}
           <Route path="browse/middle-east-eye" element={<RemoteBrowserPage />} />
           <Route path="youtube" element={<YouTubePage />} />
           <Route path="youtube/watch/:videoId" element={<WatchPage />} />

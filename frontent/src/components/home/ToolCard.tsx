@@ -36,8 +36,6 @@ export default function ToolCard({ tool: t, status }: { tool: Tool; status?: Ser
       <div className="flex items-center justify-between gap-2 flex-wrap border-t border-line pt-4 mt-1 text-xs">
         {!t.path ? (
           <span className="text-muted">{t.kind === "website" ? "Disabled" : "Coming Soon"}</span>
-        ) : t.kind === "browser" ? (
-          <span className="text-muted">Test site only</span>
         ) : t.path.startsWith("/browse/") ? (
           <span className="text-muted">Remote browser</span>
         ) : (

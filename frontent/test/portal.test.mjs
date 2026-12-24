@@ -120,6 +120,8 @@ test("portal navigation, authorized news, debounced YouTube results and embed fa
       true,
     );
   await page.goto("https://hub.test/");
+  assert.equal(await by("link", "Open Remote Browser").count(), 0);
+  assert.equal(await by("button", "Browser").count(), 0);
   await by("button", "News").click();
   assert.equal(await by("link", "Open YouTube").count(), 0);
   await page.getByTitle("Toggle theme").click();
@@ -141,10 +143,8 @@ test("portal navigation, authorized news, debounced YouTube results and embed fa
   await by("searchbox", "Search tools and services").fill("youtube");
   assert(await by("button", "Open YouTube").isDisabled());
   await by("searchbox", "Search tools and services").fill("");
-  await by("button", "Browser").click();
-  await by("link", "Open Remote Browser").click();
-  await page.waitForURL("**/browse/demo");
-  await by("button", "Start session").waitFor();
+  await page.goto("https://hub.test/browse/demo");
+  await page.getByText("Page not found").waitFor();
   await fits();
   assert.equal(page.context().pages().length, 1);
   await page.goto("https://hub.test/youtube");
@@ -164,6 +164,7 @@ test("portal navigation, authorized news, debounced YouTube results and embed fa
   assert.equal(page.context().pages().length, 1);
   await page.setViewportSize({ width: 1280, height: 800 });
   await by("link", "Server Status").click();
+  assert.equal(await by("link", "Open remote browser").count(), 0);
   await page.getByText("Location unavailable").waitFor();
   await page.getByText("Server Connected").first().waitFor();
   await fits();

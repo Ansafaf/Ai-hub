@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { Keyboard } from "lucide-react";
 import type { Control } from "../../hooks/useRemoteBrowser";
 
 const keys = new Set([
@@ -29,6 +30,12 @@ export default function BrowserViewport({
   const suppressClick = useRef(false);
   const touchDelta = useRef(0);
   const touchTimer = useRef<number | undefined>(undefined);
+  const keyboard = useRef<HTMLInputElement>(null);
+  const sendText = (value: string) => {
+    for (const character of value) {
+      if (/^[^\p{C}]$/u.test(character)) send({ type: "key", key: character });
+    }
+  };
   useEffect(() => () => window.clearTimeout(touchTimer.current), []);
   useEffect(() => {
     const element = ref.current!;
@@ -128,6 +135,51 @@ export default function BrowserViewport({
         draggable={false}
         src={frame}
       />
+      <div className="remote-mobile-keyboard absolute bottom-3 right-3 z-10">
+        <button
+          type="button"
+          aria-label="Open keyboard for remote input"
+          className="grid place-items-center w-11 h-11 rounded-full bg-black/70 text-white shadow-lg"
+          onClick={(event) => {
+            event.stopPropagation();
+            keyboard.current?.focus({ preventScroll: true });
+          }}
+        >
+          <Keyboard size={20} />
+        </button>
+        <input
+          ref={keyboard}
+          aria-label="Remote website text input"
+          className="absolute bottom-0 right-0 w-4 h-4 opacity-0 text-base"
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            event.stopPropagation();
+            if (event.key === "Enter" || event.key === "Backspace" || event.key === "Delete") {
+              event.preventDefault();
+              send({ type: "key", key: event.key });
+            } else if (event.key === "Escape") {
+              event.currentTarget.blur();
+            }
+          }}
+          onInput={(event) => {
+            const native = event.nativeEvent as InputEvent;
+            if (native.isComposing) return;
+            const input = event.currentTarget;
+            if (native.inputType === "deleteContentBackward") send({ type: "key", key: "Backspace" });
+            else if (native.inputType === "deleteContentForward") send({ type: "key", key: "Delete" });
+            else sendText(input.value);
+            input.value = "";
+          }}
+          onCompositionEnd={(event) => {
+            event.stopPropagation();
+            sendText(event.currentTarget.value);
+            event.currentTarget.value = "";
+          }}
+        />
+      </div>
     </div>
   );
 }
