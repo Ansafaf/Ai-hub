@@ -198,6 +198,7 @@ export function useRemoteBrowser() {
         if (abort.signal.aborted) return;
         record(`Browser stream closed (code ${event.code}: ${reason})`);
         if (event.code === 4003) fail("Singapore verification was lost. Session closed.");
+        else if (event.code === 1008) fail("The browser rejected an invalid or excessive control. Check the server log and try again.");
         else if (event.reason === "Session idle timeout") fail("The browser session ended after being idle. Try again.");
         else if (event.reason === "Session expired") fail("The browser session reached its time limit. Try again.");
         else fail("Browser connection lost. Check the connection log and try again.");

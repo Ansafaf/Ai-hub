@@ -26,7 +26,7 @@ export function controllers(sessions: Sessions) {
         console.warn("Browser session launch refused: capacity reached or service stopping");
         return res.status(503).json({ message: "All browser slots are busy. Try again shortly." });
       }
-      if (res.destroyed) return void sessions.end(session);
+      if (res.destroyed) return void sessions.end(session, "Session creation response disconnected");
       res
         .status(201)
         .json({
@@ -59,7 +59,7 @@ export function controllers(sessions: Sessions) {
     const session = sessions.authorized(req.params.sessionId, token);
     if (!session) return res.sendStatus(404);
     if (req.method === "DELETE") {
-      await sessions.end(session);
+      await sessions.end(session, "Client requested deletion");
       return res.sendStatus(204);
     }
     res.json({

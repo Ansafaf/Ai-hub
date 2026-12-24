@@ -187,6 +187,29 @@ test(
   },
 );
 
+test("heartbeats remain available with a full control queue", { timeout: 15000 }, async (t) => {
+  const { create, connect, sessions } = await running(t);
+  const s = await create();
+  const remote = sessions.authorized(s.sessionId, s.token).remote;
+  let unblock;
+  remote.input = () => new Promise((resolve) => { unblock = resolve; });
+  t.after(() => unblock?.());
+  const ws = connect(s);
+  await once(ws, "open");
+  const pong = new Promise((resolve, reject) => {
+    ws.on("message", (data, binary) => {
+      if (!binary && JSON.parse(data.toString()).type === "pong") resolve();
+    });
+    ws.once("close", (code) => reject(new Error(`closed before pong: ${code}`)));
+  });
+  for (let i = 0; i < 32; i++) ws.send(JSON.stringify({ type: "key", key: "a" }));
+  ws.send(JSON.stringify({ type: "ping" }));
+  await pong;
+  const closed = once(ws, "close");
+  ws.send(JSON.stringify({ type: "key", key: "b" }));
+  assert.equal((await closed)[0], 1008);
+});
+
 test(
   "heartbeat does not extend idle sessions and disconnect releases a slot",
   { timeout: 30000 },

@@ -80,7 +80,7 @@ export class Sessions {
 
   async shutdown() {
     this.stopped = true;
-    await Promise.all([...this.sessions.values()].map((s) => this.end(s)));
+    await Promise.all([...this.sessions.values()].map((s) => this.end(s, "Service shutting down")));
   }
 
   attach(session: Session, socket: WebSocket) {
@@ -89,21 +89,30 @@ export class Sessions {
     let stopped = false;
     let timer: NodeJS.Timeout;
     let verification: NodeJS.Timeout | undefined;
-    const stop = () => {
+    const stop = (reason: string) => {
       if (stopped) return;
       stopped = true;
       clearTimeout(timer);
       clearTimeout(verification);
-      void this.end(session);
+      void this.end(session, reason);
     };
     console.info("Browser stream connected");
-    socket.on("close", (code) => {
-      console.info("Browser stream closed with code", code);
-      stop();
+    socket.on("close", (code, reason) => {
+      const text = reason.toString();
+      const known = [
+        "Invalid or excessive controls", "Proxy verification failed", "Session expired",
+        "Session idle timeout", "Browser disconnected", "Browser page crashed",
+        "Service shutting down", "Client requested deletion", "Client requested close",
+        "WebSocket closed", "WebSocket transport error", "Browser control failed",
+        "Browser page closed during capture", "Control queue limit exceeded",
+        "Invalid control message", "Binary message rejected", "Message rate limit exceeded",
+      ];
+      console.info("Browser stream closed:", { code, reason: known.includes(text) ? text : text ? "Other reason" : "No reason provided" });
+      stop("WebSocket closed");
     });
     socket.on("error", () => {
       console.warn("Browser stream transport error");
-      stop();
+      stop("WebSocket transport error");
     });
     const send = (value: unknown) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value));
@@ -115,7 +124,7 @@ export class Sessions {
         void remote.recheck().then(reportExit, () => {
           if (stopped) return;
           socket.close(4003, "Proxy verification failed");
-          stop();
+          stop("Proxy verification failed");
         });
       }, 60000);
     }
@@ -141,7 +150,7 @@ export class Sessions {
             previous = frame;
           }
         } catch {
-          if (remote.page.isClosed()) return stop();
+          if (remote.page.isClosed()) return stop("Browser page closed during capture");
           // A navigation may replace the document during capture. Retry the next frame.
         }
       }
@@ -155,25 +164,30 @@ export class Sessions {
     let windowStart = Date.now();
     let count = 0;
     socket.on("message", (data, binary) => {
-      if (
-        stopped ||
-        Date.now() >= session.expires ||
-        Date.now() - session.lastInput >= settings.idleMs
-      )
-        return stop();
+      if (stopped) return;
+      if (Date.now() >= session.expires) return stop("Session expired");
+      if (Date.now() - session.lastInput >= settings.idleMs) return stop("Session idle timeout");
       if (Date.now() - windowStart >= 1000) {
         windowStart = Date.now();
         count = 0;
       }
       const cmd = binary ? null : parseCommand(data.toString());
-      if (!cmd || ++count > 80 || queued >= 32) {
+      if (!cmd || ++count > 80) {
+        const reason = !cmd ? (binary ? "Binary message rejected" : "Invalid control message") : "Message rate limit exceeded";
+        console.warn("Browser stream policy violation:", reason);
         socket.close(1008, "Invalid or excessive controls");
-        stop();
+        stop(reason);
         return;
       }
-      if (cmd.type === "close") return stop();
+      if (cmd.type === "close") return stop("Client requested close");
       if (cmd.type === "ping") {
         send({ type: "pong" });
+        return;
+      }
+      if (queued >= 32) {
+        console.warn("Browser stream policy violation: Control queue limit exceeded", { queued });
+        socket.close(1008, "Invalid or excessive controls");
+        stop("Control queue limit exceeded");
         return;
       }
       session.lastInput = Date.now();
@@ -185,7 +199,7 @@ export class Sessions {
         })
         .catch(() => {
           send({ type: "error" });
-          stop();
+          stop("Browser control failed");
         })
         .finally(() => {
           queued--;
