@@ -40,6 +40,17 @@ test("AI Hub uses a live remote session and retains its own URL", { timeout: 600
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1200, height: 850 } });
   const errors = [];
+  let scrollCommands = 0;
+  page.on("websocket", (socket) => {
+    socket.on("framesent", ({ payload }) => {
+      if (typeof payload !== "string") return;
+      try {
+        if (JSON.parse(payload).type === "scroll") scrollCommands++;
+      } catch {
+        // Ignore non-JSON frames.
+      }
+    });
+  });
   page.on("pageerror", (e) => errors.push(e.name));
   page.setDefaultTimeout(8000);
   ui.use("/api", (_req, res) => res.json({ success: true }));
@@ -57,6 +68,14 @@ test("AI Hub uses a live remote session and retains its own URL", { timeout: 600
   const img = page.getByAltText("Live Chromium viewport");
   await img.waitFor();
   await page.waitForFunction(() => document.querySelector("img")?.naturalWidth > 0);
+  await img.evaluate(async (element) => {
+    for (let i = 0; i < 40; i++) {
+      element.dispatchEvent(new WheelEvent("wheel", { deltaY: 1, bubbles: true, cancelable: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  });
+  await page.waitForTimeout(150);
+  assert(scrollCommands > 0 && scrollCommands <= 6, `wheel burst sent ${scrollCommands} commands`);
   const rect = await img.boundingBox();
   await remote.page.waitForFunction((w) => Math.abs(innerWidth - w) < 2, rect.width);
   await page.waitForFunction(

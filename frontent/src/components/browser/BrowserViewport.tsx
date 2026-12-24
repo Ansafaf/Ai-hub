@@ -26,7 +26,7 @@ export default function BrowserViewport({
   useEffect(() => {
     const element = ref.current!;
     let timer: number;
-    let frameId = 0;
+    let wheelTimer = 0;
     let delta = 0;
     const observer = new ResizeObserver(() => {
       clearTimeout(timer);
@@ -46,18 +46,18 @@ export default function BrowserViewport({
       delta +=
         event.deltaY *
         (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1);
-      if (!frameId)
-        frameId = requestAnimationFrame(() => {
+      if (!wheelTimer)
+        wheelTimer = window.setTimeout(() => {
           send({ type: "scroll", delta: Math.max(-1200, Math.min(1200, delta)) });
-          frameId = 0;
+          wheelTimer = 0;
           delta = 0;
-        });
+        }, 100);
     };
     element.addEventListener("wheel", wheel, { passive: false });
     return () => {
       observer.disconnect();
       clearTimeout(timer);
-      cancelAnimationFrame(frameId);
+      clearTimeout(wheelTimer);
       element.removeEventListener("wheel", wheel);
     };
   }, [send]);
@@ -83,8 +83,8 @@ export default function BrowserViewport({
         const rect = event.currentTarget.getBoundingClientRect();
         send({
           type: "click",
-          x: (event.clientX - rect.left) / rect.width,
-          y: (event.clientY - rect.top) / rect.height,
+          x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+          y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
         });
       }}
     >
