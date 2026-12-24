@@ -10,8 +10,6 @@ services:
       APP_ORIGIN: ${APP_ORIGIN:-http://localhost:5173}
       PUBLIC_DEMO_ORIGIN: ${PUBLIC_DEMO_ORIGIN:-}
       TRUST_ONE_PROXY: ${TRUST_ONE_PROXY:-false}
-      IDLE_SECONDS: ${IDLE_SECONDS:-120}
-      SESSION_SECONDS: ${SESSION_SECONDS:-600}
       MAX_SESSIONS: ${MAX_SESSIONS:-2}
       # Explicit opt-in. Never inherit a developer machine's corporate proxy.
       HTTP_PROXY: ${SINGAPORE_PROXY_URL:-}

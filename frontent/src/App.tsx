@@ -34,8 +34,8 @@ function Portal() {
   const immersive = pathname === "/browse/middle-east-eye";
   const { close, phase } = browser;
   useEffect(() => {
-    if (!/^\/browse\/(demo|middle-east-eye)$/.test(pathname) && pathname !== "/server-status" &&
-        (phase === "starting" || phase === "connected")) close();
+    if (!/^\/browse\/(demo|middle-east-eye)$/.test(pathname) &&
+        (phase === "starting" || phase === "connected" || phase === "reconnecting")) close();
   }, [pathname, close, phase]);
   useEffect(() => {
     if (hash === "#tools")

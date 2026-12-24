@@ -9,8 +9,10 @@ export const settings = {
   port: numberSetting("PORT", 4100, 1, 65535),
   appOrigin: process.env.APP_ORIGIN || "http://localhost:5173",
   maxSessions: numberSetting("MAX_SESSIONS", 2, 1, 8),
-  idleMs: numberSetting("IDLE_SECONDS", 120, 2, 300) * 1000,
-  lifetimeMs: numberSetting("SESSION_SECONDS", 600, 5, 900) * 1000,
+  reconnectGraceMs: 120000,
+  attachTimeoutMs: 15000,
+  heartbeatMs: 20000,
+  heartbeatTimeoutMs: 60000,
   publicOrigin: process.env.PUBLIC_DEMO_ORIGIN?.trim() || "",
   trustProxy: process.env.TRUST_ONE_PROXY === "true",
 };

@@ -8,8 +8,6 @@ Object.assign(process.env, {
   APP_ORIGIN: "http://localhost:5173",
   PUBLIC_DEMO_ORIGIN: "",
   MAX_SESSIONS: "2",
-  IDLE_SECONDS: "10",
-  SESSION_SECONDS: "60",
   TRUST_ONE_PROXY: "false",
 });
 const { application } = await import("../dist/app.js");
@@ -225,33 +223,65 @@ test("heartbeats remain available with a full control queue", { timeout: 15000 }
   assert.equal((await closed)[0], 1008);
 });
 
-test(
-  "heartbeat does not extend idle sessions and disconnect releases a slot",
-  { timeout: 30000 },
-  async (t) => {
-    const { create, call, connect } = await running(t);
-    const previous = settings.idleMs;
-    settings.idleMs = 2000;
-    t.after(() => {
-      settings.idleMs = previous;
-    });
-    const s = await create();
-    const ws = connect(s);
-    await once(ws, "open");
-    const timer = setInterval(() => ws.send(JSON.stringify({ type: "ping" })), 300);
-    t.after(() => clearInterval(timer));
-    await once(ws, "close");
-    clearInterval(timer);
-    assert.equal((await call("/sessions/" + s.sessionId, "GET", s.token)).status, 404);
-    const second = await create(),
-      socket = connect(second);
-    await once(socket, "open");
-    socket.close();
-    await once(socket, "close");
-    await delay(100);
-    assert.equal((await call("/sessions/" + second.sessionId, "GET", second.token)).status, 404);
-  },
-);
+test("reading, reconnecting and abandoned-session cleanup remain isolated", { timeout: 30000 }, async (t) => {
+  const { create, call, connect, sessions } = await running(t);
+  const previous = { grace: settings.reconnectGraceMs, heartbeat: settings.heartbeatMs, timeout: settings.heartbeatTimeoutMs };
+  settings.reconnectGraceMs = 1500;
+  settings.heartbeatMs = 150;
+  settings.heartbeatTimeoutMs = 600;
+  t.after(() => Object.assign(settings, { reconnectGraceMs: previous.grace, heartbeatMs: previous.heartbeat, heartbeatTimeoutMs: previous.timeout }));
+  const [a, b] = await Promise.all([create(), create()]);
+  const ws = connect(a), otherSocket = connect(b);
+  await Promise.all([once(ws, "open"), once(otherSocket, "open")]);
+  const remote = sessions.authorized(a.sessionId, a.token).remote;
+  const other = sessions.authorized(b.sessionId, b.token).remote;
+  await remote.page.evaluate(() => { document.cookie = "session=one"; });
+  await delay(1900); // Beyond the test grace period, but a healthy reader remains connected.
+  assert.equal(ws.readyState, WebSocket.OPEN);
+  assert.equal((await call("/sessions/" + a.sessionId, "GET", a.token)).status, 200);
+  const closed = once(ws, "close");
+  ws.terminate();
+  await closed;
+  for (let i = 0; i < 30 && sessions.authorized(a.sessionId, a.token)?.socket; i++) await delay(20);
+  assert.equal((await call("/sessions/" + a.sessionId, "GET", b.token)).status, 404);
+  const resumed = connect(a);
+  await once(resumed, "open");
+  assert.equal(sessions.authorized(a.sessionId, a.token).remote, remote);
+  assert.match(await remote.page.evaluate(() => document.cookie), /session=one/);
+  assert.equal(await other.page.evaluate(() => document.cookie), "");
+  const resumedClosed = once(resumed, "close");
+  resumed.terminate();
+  await resumedClosed;
+  await delay(2200);
+  assert.equal((await call("/sessions/" + a.sessionId, "GET", a.token)).status, 404);
+  assert.equal(remote.browser.isConnected(), false);
+  assert.equal(otherSocket.readyState, WebSocket.OPEN);
+  assert.equal(other.browser.isConnected(), true);
+  otherSocket.send(JSON.stringify({ type: "close" }));
+});
+
+test("unresponsive transport enters grace and explicit close releases the browser", { timeout: 15000 }, async (t) => {
+  const { create, connect, sessions, base } = await running(t);
+  const previous = { heartbeat: settings.heartbeatMs, timeout: settings.heartbeatTimeoutMs };
+  settings.heartbeatMs = 100;
+  settings.heartbeatTimeoutMs = 300;
+  t.after(() => Object.assign(settings, { heartbeatMs: previous.heartbeat, heartbeatTimeoutMs: previous.timeout }));
+  const s = await create();
+  const remote = sessions.authorized(s.sessionId, s.token).remote;
+  const stale = new WebSocket(base.replace("http:", "ws:") + "/sessions/" + s.sessionId + "/stream", ["hub-v1", "auth." + s.token], { origin, autoPong: false });
+  await once(stale, "open");
+  await once(stale, "close");
+  for (let i = 0; i < 30 && sessions.authorized(s.sessionId, s.token)?.socket; i++) await delay(20);
+  assert(sessions.authorized(s.sessionId, s.token));
+  const resumed = connect(s);
+  await once(resumed, "open");
+  const closed = once(resumed, "close");
+  resumed.send(JSON.stringify({ type: "close" }));
+  await closed;
+  for (let i = 0; i < 30 && remote.browser.isConnected(); i++) await delay(20);
+  assert.equal(remote.browser.isConnected(), false);
+  assert(!sessions.authorized(s.sessionId, s.token));
+});
 
 test("controlled origin serves the two demo documents and confirms requests without trusting client IP headers", async (t) => {
   const { base } = await running(t);
@@ -268,22 +298,9 @@ test("controlled origin serves the two demo documents and confirms requests with
   }
 });
 
-test("creation rate limit and absolute session expiry", { timeout: 20000 }, async (t) => {
-  const { create, call, connect, sessions } = await running(t);
-  const original = settings.lifetimeMs;
-  settings.lifetimeMs = 1400;
-  t.after(() => {
-    settings.lifetimeMs = original;
-  });
-  const session = await create();
-  const ws = connect(session);
-  await once(ws, "open");
-  const heartbeat = setInterval(() => ws.send(JSON.stringify({ type: "key", key: "Tab" })), 250);
-  t.after(() => clearInterval(heartbeat));
-  await once(ws, "close");
-  clearInterval(heartbeat);
-  assert(!sessions.authorized(session.sessionId, session.token));
-  for (let i = 0; i < 7; i++)
+test("creation rate limit remains enforced", async (t) => {
+  const { call } = await running(t);
+  for (let i = 0; i < 8; i++)
     assert.equal((await call("/sessions", "POST", "", { site: "unknown" })).status, 400);
   assert.equal((await call("/sessions", "POST", "", { site: "demo" })).status, 429);
 });

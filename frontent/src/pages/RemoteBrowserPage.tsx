@@ -16,13 +16,13 @@ export default function RemoteBrowserPage() {
   useEffect(() => { startRef.current = start; }, [start]);
   useEffect(() => {
     if (site === "middle-east-eye" && browser.site === site && phase !== "idle") return;
-    if (site === "demo" && (browser.site === site || (phase !== "starting" && phase !== "connected"))) return;
+    if (site === "demo" && (browser.site === site || (phase !== "starting" && phase !== "connected" && phase !== "reconnecting"))) return;
     const timer = window.setTimeout(() => startRef.current(site), 0);
     return () => window.clearTimeout(timer);
   }, [site, browser.site, phase]);
   const host = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
-  const connected = phase === "connected";
+  const connected = phase === "connected" || phase === "reconnecting";
   const [backVisible, setBackVisible] = useState(true);
   const hideTimer = useRef<number | undefined>(undefined);
   const showBack = () => {
@@ -44,7 +44,8 @@ export default function RemoteBrowserPage() {
     return () => document.removeEventListener("fullscreenchange", update);
   }, []);
   useEffect(() => {
-    if (!connected && document.fullscreenElement === host.current) void document.exitFullscreen();
+    if (!connected && host.current && document.fullscreenElement === host.current)
+      void document.exitFullscreen().catch(() => {});
   }, [connected]);
   const metrics = [
     ["Client public IP", clientIp],
@@ -59,9 +60,14 @@ export default function RemoteBrowserPage() {
     return (
       <main className="fixed inset-0 z-50 w-screen h-dvh overflow-hidden bg-black flex flex-col" onPointerMove={showBack} onPointerDown={showBack}>
         {connected ? (
-          <BrowserViewport frame={frame} send={send} touchScroll />
+          <BrowserViewport frame={frame} send={send} touchScroll active={phase === "connected"} />
         ) : (
           <BrowserLoadingScreen phase={phase} error={error} site={site} start={() => start(site)} close={close} />
+        )}
+        {phase === "reconnecting" && (
+          <div role="status" className="absolute top-3 left-1/2 -translate-x-1/2 z-10 rounded-full bg-black/80 px-4 py-2 text-sm text-white shadow-lg">
+            Reconnecting…
+          </div>
         )}
         <Link
           to="/"
@@ -116,7 +122,7 @@ export default function RemoteBrowserPage() {
                 else setFullscreen(!fullscreen);
               }}
             />
-            <BrowserViewport frame={frame} send={send} />
+            <BrowserViewport frame={frame} send={send} active={phase === "connected"} />
           </>
         ) : (
           <BrowserLoadingScreen phase={phase} error={error} site={site} start={() => start(site)} close={close} />

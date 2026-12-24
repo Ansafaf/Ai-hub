@@ -20,10 +20,12 @@ export default function BrowserViewport({
   frame,
   send,
   touchScroll = false,
+  active = true,
 }: {
   frame: string;
   send: (cmd: Control) => void;
   touchScroll?: boolean;
+  active?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const touch = useRef<{ y: number; moved: boolean } | null>(null);
@@ -74,7 +76,7 @@ export default function BrowserViewport({
       clearTimeout(wheelTimer);
       element.removeEventListener("wheel", wheel);
     };
-  }, [send]);
+  }, [send, active]);
   return (
     <div
       ref={ref}

@@ -3,6 +3,7 @@ const labels = {
   idle: "Ready to start",
   starting: "Connecting",
   connected: "Connected",
+  reconnecting: "Reconnecting…",
   closed: "Session ended",
   error: "Unavailable",
 };
@@ -13,7 +14,7 @@ export default function ConnectionIndicator({ phase }: { phase: Phase }) {
       ? "bg-emerald-500"
       : phase === "error"
         ? "bg-red-500"
-        : phase === "starting"
+        : phase === "starting" || phase === "reconnecting"
           ? "bg-amber-500 motion-safe:animate-pulse"
           : "bg-muted";
   return (
