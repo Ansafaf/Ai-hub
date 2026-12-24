@@ -19,9 +19,9 @@ Let Render supply `PORT`. Use the Environment panel for the following values. Se
 | Backend variable | Setup |
 | --- | --- |
 | `YOUTUBE_API_KEY` | Required for YouTube. Create or select a [Google Cloud project](https://console.cloud.google.com/), enable [YouTube Data API v3](https://console.cloud.google.com/apis/library/youtube.googleapis.com), then create an API key under Credentials. Restrict it to YouTube Data API v3. Use server IP restrictions only if they cover all Render egress addresses. No OAuth client is needed for these public reads. |
-| `AEROLINK_API_KEY` | AeroLink LAT issues `aero_live_` keys. Keep the key server-side. LAT support remains disabled pending protocol verification. |
-| `AEROLINK_BASE_URL` | AeroLink LAT's setup page specifies `https://aerolink.lat`. The backend recognizes this exact origin but will not send it requests until the API protocol is verified. |
-| `AEROLINK_MODEL` | Exact model ID for the account; obtain it from the provider. Availability and the discovery API have not been verified. |
+| `AEROLINK_API_KEY` | AeroLink LAT issues `aero_live_` keys. Keep the key server-side. |
+| `AEROLINK_BASE_URL` | Set to `https://capi.aerolink.lat` for the AeroLink LAT Claude gateway. Requests use `/v1/messages` and do not follow redirects. |
+| `AEROLINK_MODEL` | Set to `claude-sonnet-5-5`, subject to account access and availability. |
 | `IPINFO_TOKEN` | Optional for authenticated [IPinfo Lite](https://ipinfo.io/developers) server IP lookup. Without it, the backend uses ipwho.is and ipapi.co. Location failure does not affect health. |
 | `MEE_FEED_AUTHORIZED` | Defaults to false. Set to true only after obtaining written permission covering republication of Middle East Eye headlines and short RSS extracts in this application. No RSS API key is needed. |
 | `MEE_IMAGES_AUTHORIZED` | Defaults to false. Enable separately only if the permission covers direct display of the feed images, including any third-party rights. Leave false if image rights vary by article. |
@@ -53,15 +53,13 @@ The old website redirects are retired. The homepage opens `/browse/demo` inside 
 
 ## Claude through AeroLink
 
-**AeroLink LAT is not yet enabled.** Its [public setup page](https://aerolink.lat/download) identifies the base origin and key format, but does not document the API endpoint, authentication header, Messages format, or model-discovery procedure. Obtain official API instructions before enabling requests. The LAT configuration fails closed and does not send the key or chat history. Do not put gateway secrets in Vercel.
-
-The legacy integration below applies only to the distinct `www.aerolink.ink` provider; its API protocol is not evidence of AeroLink LAT compatibility. Set all three AeroLink variables on the Render backend and redeploy only when using that legacy provider. Keep existing unrelated environment variables unchanged. Chat history is sent to the configured provider.
+Configure the three AeroLink variables on the backend and redeploy. The `.lat` Claude gateway origin comes from the user's AeroLink dashboard instructions. Requests use the Anthropic-compatible Messages API with `x-api-key` and `anthropic-version`. Keep existing unrelated environment variables unchanged and do not put gateway secrets in Vercel. Chat history is sent to the configured provider.
 
 1. Check `GET /api/health` and `GET /api/services` on your Render URL. The Claude state should be `ready` before the first request. This only validates local configuration. Neither endpoint sends a chat request.
 2. Confirm that the deployed frontend has mock mode disabled. To verify the live connection, open Claude and send a short, non-sensitive message such as “Remember the word apricot.” Follow up with “What word did I give you?” Both turns can consume AeroLink credits.
 3. In browser developer tools, check that `POST /api/chat` returns HTTP 200 with a non-empty `reply` and that the second request includes the previous user and assistant messages. There should be no browser request to AeroLink or API key in the client. Confirm the model and usage in the AeroLink dashboard. The Claude service state should now be `available`.
 
-The [legacy AeroLink documentation](https://www.aerolink.ink/docs) is for the separate `.ink` service. On failure, check the HTTP status and the safe reason code in Render logs. The existing UI uses generic messages for some failures.
+Run `node scripts/diagnose-aerolink.mjs` from `backend-server` to check the configured model and send one short test message. The diagnostic may consume credits and prints only sanitized results. Model-discovery support on the LAT gateway has not been independently verified. On failure, check the HTTP status and the safe reason code in Render logs. The existing UI uses generic messages for some failures.
 
 | HTTP status | Action |
 | --- | --- |

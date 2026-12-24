@@ -91,20 +91,27 @@ test("missing settings and untrusted URLs never trigger a request", async (t) =>
   assert.equal(mock.callCount(), 0);
 });
 
-test("AeroLink LAT is recognized but fails closed until its API protocol is verified", async (t) => {
+test("AeroLink LAT uses the verified Messages gateway with the configured model", async (t) => {
   const mock = setup(t, async () => reply());
   Object.assign(process.env, {
-    AEROLINK_BASE_URL: "https://aerolink.lat",
+    AEROLINK_BASE_URL: "https://capi.aerolink.lat/",
     AEROLINK_API_KEY: "aero_live_example",
+    AEROLINK_MODEL: "claude-sonnet-5-5",
   });
-  assert.equal(isAeroLinkConfigured(), false);
-  await assert.rejects(send(), { status: 503, reason: "configuration" });
-  assert.equal(mock.callCount(), 0);
-  for (const base of ["http://aerolink.lat", "https://aerolink.lat.evil.test", "https://aerolink.lat/v1", "https://capi.aerolink.lat"]) {
+  assert.equal(isAeroLinkConfigured(), true);
+  assert.equal(await send(), "One\nTwo");
+  const [url, options] = mock.calls[0].arguments;
+  assert.equal(url, "https://capi.aerolink.lat/v1/messages");
+  assert.equal(options.redirect, "error");
+  assert.equal(options.headers["x-api-key"], "aero_live_example");
+  assert.equal(options.headers["anthropic-version"], "2023-06-01");
+  assert.equal(options.headers.authorization, undefined);
+  assert.equal(JSON.parse(options.body).model, "claude-sonnet-5-5");
+  for (const base of ["http://capi.aerolink.lat", "https://capi.aerolink.lat.evil.test", "https://capi.aerolink.lat/v1", "https://aerolink.lat"]) {
     process.env.AEROLINK_BASE_URL = base;
     await assert.rejects(send(), { status: 503, reason: "configuration" });
   }
-  assert.equal(mock.callCount(), 0);
+  assert.equal(mock.callCount(), 1);
 });
 
 test("gateway status mapping excludes private response bodies and handles Retry-After", async (t) => {

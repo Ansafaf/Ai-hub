@@ -14,11 +14,8 @@ console.log("Environment:", JSON.stringify({
   AEROLINK_MODEL: present(model),
   AEROLINK_PROXY_URL: present(process.env.AEROLINK_PROXY_URL?.trim()),
 }));
-if (!key || !model || !base || !/^[\x21-\x7e]+$/.test(key) || !/^https:\/\/(?:www\.aerolink\.ink|aerolink\.lat)\/?$/.test(base)) {
+if (!key || !model || !base || !/^[\x21-\x7e]+$/.test(key) || !/^https:\/\/(?:www\.aerolink\.ink|capi\.aerolink\.lat)\/?$/.test(base)) {
   console.log("Configuration invalid: check the three AeroLink variables and key formatting.");
-  process.exitCode = 1;
-} else if (/^https:\/\/aerolink\.lat\/?$/.test(base)) {
-  console.log("AeroLink LAT's API endpoint, authentication header and model discovery are not documented on its public setup page. No credential or request was sent.");
   process.exitCode = 1;
 } else {
   // Never bypass the configured verified proxy or follow a credential-bearing redirect.
@@ -57,7 +54,9 @@ if (!key || !model || !base || !/^[\x21-\x7e]+$/.test(key) || !/^https:\/\/(?:ww
     }
   }
   if (ready) {
-    const catalog = await request("/v1/models", { headers: { Authorization: `Bearer ${key}` } });
+    const catalog = await request("/v1/models", { headers: base.replace(/\/$/, "") === "https://capi.aerolink.lat"
+      ? { "x-api-key": key, "anthropic-version": "2023-06-01" }
+      : { Authorization: `Bearer ${key}` } });
     console.log("Model catalog HTTP status:", catalog.status ?? "no response");
     if (catalog.status === 200 && Array.isArray(catalog.data?.data)) {
       const found = catalog.data.data.some((item) => item && item.id === model);
@@ -69,7 +68,7 @@ if (!key || !model || !base || !/^[\x21-\x7e]+$/.test(key) || !/^https:\/\/(?:ww
     const result = await request("/v1/messages", {
       method: "POST",
       headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01" },
-      body: JSON.stringify({ model, max_tokens: 16, messages: [{ role: "user", content: "Reply OK." }] }),
+      body: JSON.stringify({ model, max_tokens: 1024, messages: [{ role: "user", content: "Reply OK." }] }),
     });
     console.log("Messages HTTP status:", result.status ?? "no response");
     if (result.status !== 200) {
@@ -77,6 +76,14 @@ if (!key || !model || !base || !/^[\x21-\x7e]+$/.test(key) || !/^https:\/\/(?:ww
       process.exitCode = 1;
     } else if (!Array.isArray(result.data?.content) || !result.data.content.some((block) => block?.type === "text" && typeof block.text === "string" && block.text.trim())) {
       console.log("Provider response: missing or invalid text content");
+      const blocks = Array.isArray(result.data?.content) ? result.data.content : [];
+      const allowedTypes = new Set(["text", "thinking", "redacted_thinking", "tool_use"]);
+      console.log("Response structure:", JSON.stringify({
+        contentArray: Array.isArray(result.data?.content),
+        blockTypes: blocks.map((block) => allowedTypes.has(block?.type) ? block.type : "other"),
+        textNonEmpty: blocks.some((block) => block?.type === "text" && typeof block.text === "string" && Boolean(block.text.trim())),
+        stopReason: ["end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn"].includes(result.data?.stop_reason) ? result.data.stop_reason : "other-or-missing",
+      }));
       process.exitCode = 1;
     } else console.log("Provider response: valid text message received (content withheld)");
   }
