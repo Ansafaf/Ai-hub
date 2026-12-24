@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Maximize, Minimize, RotateCw, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Maximize, Minimize, RotateCw, X } from "lucide-react";
 import type { Control } from "../../hooks/useRemoteBrowser";
 import { useState } from "react";
 
@@ -47,6 +47,16 @@ export default function BrowserToolbar({
       <button aria-label="Refresh" title="Refresh" onClick={() => send({ type: "refresh" })}>
         <RotateCw />
       </button>
+      {search && (
+        <>
+          <button aria-label="Scroll up" title="Scroll up" onClick={() => send({ type: "scroll", delta: -500 })}>
+            <ArrowUp />
+          </button>
+          <button aria-label="Scroll down" title="Scroll down" onClick={() => send({ type: "scroll", delta: 500 })}>
+            <ArrowDown />
+          </button>
+        </>
+      )}
       <span className="hidden sm:block truncate text-muted mx-3">{title}</span>
       {search && (
         <form className="flex gap-1 items-center" onSubmit={(event) => {
