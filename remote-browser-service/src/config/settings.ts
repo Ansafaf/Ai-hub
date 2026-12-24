@@ -5,7 +5,7 @@ function numberSetting(name: string, fallback: number, min: number, max: number)
 }
 
 export const settings = {
-  host: process.env.HOST || "127.0.0.1",
+  host: process.env.HOST || (process.env.RENDER === "true" ? "0.0.0.0" : "127.0.0.1"),
   port: numberSetting("PORT", 4100, 1, 65535),
   appOrigin: process.env.APP_ORIGIN || "http://localhost:5173",
   maxSessions: numberSetting("MAX_SESSIONS", 2, 1, 8),

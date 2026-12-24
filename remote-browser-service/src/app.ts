@@ -12,6 +12,17 @@ export function application() {
   app.disable("x-powered-by");
   app.disable("etag");
   if (settings.trustProxy) app.set("trust proxy", 1);
+  app.get("/", (_req, res) => {
+    res.status(200).json({ success: true, message: "Remote Browser Service is running" });
+  });
+  app.get("/health", (_req, res) => {
+    res.status(200).json({
+      status: "healthy",
+      service: "remote-browser",
+      uptime: process.uptime(),
+      timestamp: new Date().toISOString(),
+    });
+  });
   app.use("/api/browser", routes(sessions));
   for (const [path, document] of documents) {
     app.get(path, (req, res) => {
