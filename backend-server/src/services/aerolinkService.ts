@@ -15,9 +15,12 @@ function configuration() {
     !/^[\x21-\x7e]+$/.test(key) ||
     !model ||
     !base ||
-    !/^https:\/\/www\.aerolink\.ink\/?$/.test(base)
+    !/^https:\/\/(?:www\.aerolink\.ink|aerolink\.lat)\/?$/.test(base)
   )
     return;
+  // The LAT site's public setup page does not specify an API protocol. Do not
+  // send credentials or conversations using the unrelated .ink protocol.
+  if (/^https:\/\/aerolink\.lat\/?$/.test(base)) return;
   return { key, model, endpoint: new URL("/v1/messages", base).href };
 }
 
