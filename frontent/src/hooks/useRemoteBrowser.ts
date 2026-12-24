@@ -88,7 +88,7 @@ export function useRemoteBrowser() {
       clearInterval(heartbeat);
       if (blob) URL.revokeObjectURL(blob);
       socket.current = null;
-      if (session && (switching || !ws))
+      if (session && (switching || ws?.readyState !== WebSocket.OPEN))
         await fetch(base + "/" + session.sessionId, {
           method: "DELETE",
           headers: { Authorization: "Bearer " + session.token },
@@ -111,6 +111,7 @@ export function useRemoteBrowser() {
       if (previous) await previous;
       if (abort.signal.aborted) return;
       if (!origin) return fail("This deployment has no browser service configured.");
+      record("Requesting a browser session");
       const response = await fetch(base, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -119,6 +120,7 @@ export function useRemoteBrowser() {
         signal: abort.signal,
       });
       if (!response.ok) {
+        record(`Session request failed (HTTP ${response.status})`);
         const details = await response.json().catch(() => null);
         if (details?.code === "proxy_config")
           return fail("Singapore proxy settings are missing or invalid on the browser server.");
@@ -135,6 +137,7 @@ export function useRemoteBrowser() {
         );
       }
       session = (await response.json()) as Session;
+      record("Session created; connecting browser stream");
       if (abort.signal.aborted) return;
       if (proxied && !session.proxy?.ip) return fail("No verified Singapore exit was returned.");
       if (proxied && session.proxy) setExit(session.proxy);
@@ -185,12 +188,19 @@ export function useRemoteBrowser() {
         }
         if (message.type === "error") fail("The remote page stopped responding.");
       };
-      connection.onerror = () => fail("Could not connect to the browser stream.");
+      connection.onerror = () => {
+        record("Browser stream encountered a connection error");
+      };
       connection.onclose = (event) => {
+        const knownReasons = ["Session ended", "Session expired", "Session idle timeout", "Browser disconnected", "Browser page crashed", "Proxy verification failed", "Invalid or excessive controls"];
+        const reason = knownReasons.includes(event.reason) ? event.reason : event.reason ? "Unrecognized reason" : "No reason provided";
+        console.info("Browser stream closed", { code: event.code, reason });
         if (abort.signal.aborted) return;
-        if (event.code === 1000) close();
-        else if (event.code === 4003) fail("Singapore verification was lost. Session closed.");
-        else fail("Browser connection lost. Start a new session.");
+        record(`Browser stream closed (code ${event.code}: ${reason})`);
+        if (event.code === 4003) fail("Singapore verification was lost. Session closed.");
+        else if (event.reason === "Session idle timeout") fail("The browser session ended after being idle. Try again.");
+        else if (event.reason === "Session expired") fail("The browser session reached its time limit. Try again.");
+        else fail("Browser connection lost. Check the connection log and try again.");
       };
     } catch {
       fail("Could not reach the browser service. Check its address and status.");

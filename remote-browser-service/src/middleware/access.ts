@@ -4,7 +4,10 @@ import { settings } from "../config/settings.js";
 export const access: RequestHandler = (req, res, next) => {
   res.set("Cache-Control", "no-store");
   if (req.method === "GET" && req.path === "/health" && !req.get("origin")) return next();
-  if (req.get("origin") !== settings.appOrigin) return res.sendStatus(403);
+  if (req.get("origin") !== settings.appOrigin) {
+    console.warn("Browser request rejected: origin does not match APP_ORIGIN");
+    return res.sendStatus(403);
+  }
   res.set({
     "Access-Control-Allow-Origin": settings.appOrigin,
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",

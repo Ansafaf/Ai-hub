@@ -155,6 +155,15 @@ test("AI Hub uses a live remote session and retains its own URL", { timeout: 600
   assert.equal(scoped.mock.calls.at(-1).arguments[0].proxy, undefined);
   await button("Close session").click();
   await button("Start session").waitFor();
+  const restarted = page.waitForResponse(
+    (r) => r.url() === service + "/api/browser/sessions" && r.request().method() === "POST",
+  );
+  await button("Start session").click();
+  const next = await (await restarted).json();
+  await img.waitFor();
+  await sessions.end(sessions.authorized(next.sessionId, next.token), "Session expired");
+  await page.getByRole("alert").filter({ hasText: /time limit/ }).waitFor();
+  await button("Try again").waitFor();
   await onceIfConnected(remote.browser);
   assert(!sessions.authorized(sessionId, token));
   assert.deepEqual(errors, []);

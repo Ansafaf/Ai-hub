@@ -40,6 +40,7 @@ export function upgrade(server: Server, sessions: Sessions) {
       attempts(req.socket.remoteAddress ?? "unknown") &&
       sessions.authorized(id, token);
     if (!session || session.socket) {
+      console.warn("Browser stream upgrade rejected: origin, authentication, capacity or session state");
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
     }

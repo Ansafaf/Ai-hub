@@ -37,12 +37,15 @@ export class Sessions {
         lastInput: Date.now(),
       };
       this.sessions.set(session.id, session);
-      remote.browser.on("disconnected", () => void this.end(session));
-      remote.page.on("crash", () => void this.end(session));
+      console.info("Browser session created");
+      remote.browser.on("disconnected", () => void this.end(session, "Browser disconnected"));
+      remote.page.on("crash", () => void this.end(session, "Browser page crashed"));
+      remote.page.on("close", () => void this.end(session, "Browser disconnected"));
       session.timer = setInterval(() => {
         const now = Date.now();
         const idle = session.socket ? settings.idleMs : Math.min(settings.idleMs, 15000);
-        if (now >= session.expires || now - session.lastInput >= idle) void this.end(session);
+        if (now >= session.expires) void this.end(session, "Session expired");
+        else if (now - session.lastInput >= idle) void this.end(session, "Session idle timeout");
       }, 500);
       return session;
     } catch (error) {
@@ -63,10 +66,11 @@ export class Sessions {
     return session;
   }
 
-  async end(session: Session) {
+  async end(session: Session, reason = "Session ended") {
     if (!this.sessions.delete(session.id)) return;
+    console.info("Browser session ended:", reason);
     clearInterval(session.timer);
-    session.socket?.close(1000, "Session ended");
+    session.socket?.close(1000, reason);
     try {
       await session.remote.browser.close();
     } finally {
@@ -92,8 +96,15 @@ export class Sessions {
       clearTimeout(verification);
       void this.end(session);
     };
-    socket.on("close", stop);
-    socket.on("error", stop);
+    console.info("Browser stream connected");
+    socket.on("close", (code) => {
+      console.info("Browser stream closed with code", code);
+      stop();
+    });
+    socket.on("error", () => {
+      console.warn("Browser stream transport error");
+      stop();
+    });
     const send = (value: unknown) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value));
     };

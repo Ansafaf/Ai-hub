@@ -20,9 +20,12 @@ export function controllers(sessions: Sessions) {
     )
       return res.sendStatus(400);
     try {
+      console.info("Browser session launch requested");
       const session = await sessions.create(req.body.proxy === "singapore");
-      if (!session)
+      if (!session) {
+        console.warn("Browser session launch refused: capacity reached or service stopping");
         return res.status(503).json({ message: "All browser slots are busy. Try again shortly." });
+      }
       if (res.destroyed) return void sessions.end(session);
       res
         .status(201)
@@ -34,8 +37,17 @@ export function controllers(sessions: Sessions) {
           clientIp: publicAddress(req.ip),
         });
     } catch (error) {
-      if (error instanceof ProxyFailure)
+      if (error instanceof ProxyFailure) {
+        console.warn("Browser session launch failed:", error.code);
         return res.status(error.code === "proxy_limited" ? 429 : 503).json({ code: error.code });
+      }
+      const message = error instanceof Error ? error.message : "";
+      const category = /executable doesn't exist/i.test(message)
+        ? "Chromium executable missing"
+        : /sandbox|user namespace/i.test(message)
+          ? "Chromium sandbox unavailable"
+          : "Chromium or test page failed to start";
+      console.error("Browser session launch failed:", category, "service RSS MB:", Math.round(process.memoryUsage().rss / 1024 / 1024));
       res
         .status(503)
         .json({ message: "Sandboxed Chromium or the approved test site could not start." });
