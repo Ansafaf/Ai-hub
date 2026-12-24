@@ -33,7 +33,7 @@ function Portal() {
   const { pathname, hash, key } = useLocation();
   const { close, phase } = browser;
   useEffect(() => {
-    if (pathname !== "/browse/demo" && pathname !== "/server-status" &&
+    if (!/^\/browse\/(demo|middle-east-eye)$/.test(pathname) && pathname !== "/server-status" &&
         (phase === "starting" || phase === "connected")) close();
   }, [pathname, close, phase]);
   useEffect(() => {
@@ -93,6 +93,7 @@ export default function App() {
         <Route element={<Portal />}>
           <Route index element={<HomePage />} />
           <Route path="browse/demo" element={<RemoteBrowserPage />} />
+          <Route path="browse/middle-east-eye" element={<RemoteBrowserPage />} />
           <Route path="youtube" element={<YouTubePage />} />
           <Route path="youtube/watch/:videoId" element={<WatchPage />} />
           <Route path="news/middle-east-eye" element={<NewsPage />} />

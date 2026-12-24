@@ -54,6 +54,7 @@ export const tools: Tool[] = [
   {
     kind: "website",
     id: "middle-east-eye",
+    path: "/browse/middle-east-eye",
     name: "Middle East Eye",
     description: "Read the latest news, analysis and opinion from Middle East Eye.",
     categories: ["News"],

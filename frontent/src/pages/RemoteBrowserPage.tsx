@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Monitor } from "lucide-react";
-import { useOutletContext } from "react-router-dom";
+import { useLocation, useOutletContext } from "react-router-dom";
 import type { RemoteBrowser } from "../hooks/useRemoteBrowser";
 import BrowserToolbar from "../components/browser/BrowserToolbar";
 import BrowserViewport from "../components/browser/BrowserViewport";
@@ -11,6 +11,15 @@ export default function RemoteBrowserPage() {
   const { browser } = useOutletContext<{ browser: RemoteBrowser }>();
   const { phase, frame, start, close, send, clientIp, latency, state, error, proxy, events } =
     browser;
+  const site = useLocation().pathname.endsWith("/middle-east-eye") ? "middle-east-eye" : "demo";
+  const startRef = useRef(start);
+  useEffect(() => { startRef.current = start; }, [start]);
+  useEffect(() => {
+    if (site === "middle-east-eye" && browser.site === site && phase !== "idle") return;
+    if (site === "demo" && (browser.site === site || (phase !== "starting" && phase !== "connected"))) return;
+    const timer = window.setTimeout(() => startRef.current(site), 0);
+    return () => window.clearTimeout(timer);
+  }, [site, browser.site, phase]);
   const host = useRef<HTMLDivElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const connected = phase === "connected";
@@ -61,6 +70,7 @@ export default function RemoteBrowserPage() {
               canBack={!!state?.canBack}
               canForward={!!state?.canForward}
               title={state?.title ?? "Test site"}
+              search={site === "middle-east-eye"}
               send={send}
               close={close}
               fullscreen={fullscreen}
@@ -75,13 +85,15 @@ export default function RemoteBrowserPage() {
             <BrowserViewport frame={frame} send={send} />
           </>
         ) : (
-          <BrowserLoadingScreen phase={phase} error={error} start={start} close={close} />
+          <BrowserLoadingScreen phase={phase} error={error} site={site} start={() => start(site)} close={close} />
         )}
       </div>
       {connected && (
         <>
           <p className="mt-4 text-sm text-muted">
-            Click inside the viewport to type. Press Escape to release focus. Use sample text only.
+            {site === "demo"
+              ? "Click inside the viewport to type. Press Escape to release focus. Use sample text only."
+              : "Use the toolbar to search Middle East Eye. External links and media are blocked."}
           </p>
           <dl className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 my-5">
             {metrics.map(([name, value]) => (

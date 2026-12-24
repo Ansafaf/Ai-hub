@@ -27,6 +27,6 @@ if (
 
 export const sites = {
   demo: { enabled: true, origin: settings.publicOrigin || "https://demo.test" },
-  "middle-east-eye": { enabled: false },
+  "middle-east-eye": { enabled: true, origin: "https://www.middleeasteye.net" },
   youtube: { enabled: false },
 } as const;

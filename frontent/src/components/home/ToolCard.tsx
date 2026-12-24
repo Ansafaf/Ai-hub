@@ -38,6 +38,8 @@ export default function ToolCard({ tool: t, status }: { tool: Tool; status?: Ser
           <span className="text-muted">{t.kind === "website" ? "Disabled" : "Coming Soon"}</span>
         ) : t.kind === "browser" ? (
           <span className="text-muted">Test site only</span>
+        ) : t.path.startsWith("/browse/") ? (
+          <span className="text-muted">Remote browser</span>
         ) : (
           <Availability status={status} />
         )}

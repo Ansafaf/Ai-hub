@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export type Phase = "idle" | "starting" | "connected" | "closed" | "error";
+export type BrowserSite = "demo" | "middle-east-eye";
 type RemoteState = {
   title: string;
   canBack: boolean;
@@ -19,6 +20,7 @@ export type Control =
   | { type: "key"; key: string }
   | { type: "scroll"; delta: number }
   | { type: "resize"; width: number; height: number }
+  | { type: "search"; query: string }
   | { type: "back" | "forward" | "refresh" };
 
 const origin =
@@ -41,6 +43,7 @@ export function useRemoteBrowser() {
   const [frame, setFrame] = useState("");
   const release = useRef<((switching?: boolean) => Promise<void>) | null>(null);
   const socket = useRef<WebSocket | null>(null);
+  const selectedSite = useRef<BrowserSite>("demo");
 
   const send = useCallback((control: Control) => {
     if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(control));
@@ -115,13 +118,15 @@ export function useRemoteBrowser() {
       const response = await fetch(base, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(proxied ? { site: "demo", proxy: "singapore" } : { site: "demo" }),
+        body: JSON.stringify(proxied ? { site: selectedSite.current, proxy: "singapore" } : { site: selectedSite.current }),
         redirect: "error",
         signal: abort.signal,
       });
       if (!response.ok) {
         record(`Session request failed (HTTP ${response.status})`);
         const details = await response.json().catch(() => null);
+        if (details?.code === "proxy_site_unsupported")
+          return fail("Singapore proxy mode is not available for this website. Switch to direct mode and retry.");
         if (details?.code === "proxy_config")
           return fail("Singapore proxy settings are missing or invalid on the browser server.");
         if (details?.code === "proxy_limited")
@@ -225,12 +230,19 @@ export function useRemoteBrowser() {
   const proxy = { enabled, toggle, exit, switching: phase === "starting" };
   return {
     phase,
+    site: selectedSite.current,
     error,
     frame,
     clientIp,
     latency,
     state,
-    start: () => launch(enabled),
+    start: (site: BrowserSite = "demo") => {
+      if (release.current && selectedSite.current === site) return;
+      const previous = release.current?.(true);
+      if (previous) reset();
+      selectedSite.current = site;
+      void launch(enabled, previous);
+    },
     close,
     send,
     proxy,

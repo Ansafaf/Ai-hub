@@ -1,12 +1,15 @@
 import { chromium } from "playwright";
 import type { Command } from "../types/protocol.js";
-import { settings } from "../config/settings.js";
+import { settings, sites } from "../config/settings.js";
 import { home, protectPage, type Measurement } from "./demo.js";
 import { resolverRules } from "./network.js";
 import { proxyOptions, ProxyFailure, verifyExit } from "./singapore.js";
 
-export async function launchBrowser(singapore = false) {
-  const directRules = await resolverRules(settings.publicOrigin);
+export async function launchBrowser(singapore = false, site: "demo" | "middle-east-eye" = "demo") {
+  const external = site === "middle-east-eye";
+  if (external && singapore) throw Error("Proxy mode is unavailable for this site");
+  const target = external ? sites["middle-east-eye"].origin : settings.publicOrigin;
+  const directRules = await resolverRules(target);
   const tunnel = singapore ? await proxyOptions() : undefined;
   const browser = await chromium.launch({
     chromiumSandbox: true,
@@ -16,6 +19,7 @@ export async function launchBrowser(singapore = false) {
       "--enable-automation",
       ...(tunnel ? [] : ["--no-proxy-server"]),
       "--disable-quic",
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
       "--host-resolver-rules=" + (tunnel?.rules ?? directRules),
     ],
     env: { PATH: process.env.PATH ?? "", HOME: "/tmp", LANG: "C.UTF-8" },
@@ -33,17 +37,36 @@ export async function launchBrowser(singapore = false) {
       serviceWorkers: "block",
       acceptDownloads: false,
     });
+    if (external) {
+      await context.addInitScript(() => {
+        Object.defineProperty(window, "RTCPeerConnection", { value: undefined, configurable: false });
+        Object.defineProperty(window, "webkitRTCPeerConnection", { value: undefined, configurable: false });
+      });
+    }
     await context.routeWebSocket("**/*", (socket) => socket.close());
     const page = await context.newPage();
     context.on("page", (popup) => void popup.close().catch(() => {}));
     page.setDefaultTimeout(6000);
     const cdp = await context.newCDPSession(page);
     let measurement: Measurement = null;
-    await protectPage(cdp, (value) => {
-      if (exit && value?.ip && value.ip !== exit.ip) throw new ProxyFailure("proxy_verification");
-      measurement = value;
-    });
-    await page.goto(home);
+    if (external) {
+      await context.route("**/*", async (route) => {
+        const request = route.request();
+        let allowed = false;
+        try {
+          const url = new URL(request.url());
+          allowed = url.origin === target && request.method() === "GET" && !url.username && !url.password && request.resourceType() !== "media";
+        } catch { /* Invalid URLs are blocked. */ }
+        if (allowed) await route.continue();
+        else await route.abort("blockedbyclient");
+      });
+    } else {
+      await protectPage(cdp, (value) => {
+        if (exit && value?.ip && value.ip !== exit.ip) throw new ProxyFailure("proxy_verification");
+        measurement = value;
+      });
+    }
+    await page.goto(external ? target : home, { waitUntil: "domcontentloaded" });
     async function state() {
       const { currentIndex, entries } = await cdp.send("Page.getNavigationHistory");
       return {
@@ -85,11 +108,18 @@ export async function launchBrowser(singapore = false) {
           break;
         case "key": {
           if (/^[^\p{C}]$/u.test(cmd.key)) {
-            if (await page.locator("#note[type=text]:focus").count())
+            if (await page.locator(external ? "input[type=search]:focus, input[name=keys]:focus" : "#note[type=text]:focus").count())
               await page.keyboard.insertText(cmd.key);
           } else await page.keyboard.press(cmd.key);
           break;
         }
+        case "search":
+          if (external) {
+            const url = new URL("/search/content", target);
+            url.searchParams.set("keys", cmd.query);
+            await page.goto(url.href, { waitUntil: "domcontentloaded" });
+          }
+          break;
         case "back":
           if ((await state()).canBack) await page.goBack();
           break;
@@ -101,7 +131,7 @@ export async function launchBrowser(singapore = false) {
           break;
       }
     }
-    return { browser, page, state, input, exit, recheck };
+    return { browser, page, state, input, exit, recheck, continuous: external };
   } catch (error) {
     await browser.close();
     throw error;

@@ -56,6 +56,7 @@ test("AI Hub uses a live remote session and retains its own URL", { timeout: 600
   ui.use("/api", (_req, res) => res.json({ success: true }));
   ui.use(express.static(out));
   ui.get("/browse/demo", (_req, res) => res.sendFile(join(out, "index.html")));
+  ui.get("/browse/middle-east-eye", (_req, res) => res.sendFile(join(out, "index.html")));
   const path = origin + "/browse/demo";
   await page.goto(path);
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -185,6 +186,17 @@ test("AI Hub uses a live remote session and retains its own URL", { timeout: 600
   await button("Try again").waitFor();
   await onceIfConnected(remote.browser);
   assert(!sessions.authorized(sessionId, token));
+  const siteStarts = [];
+  await page.route(service + "/api/browser/sessions", async (route) => {
+    if (route.request().method() === "OPTIONS")
+      return route.fulfill({ status: 204, headers: { "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" } });
+    siteStarts.push(route.request().postDataJSON());
+    return route.fulfill({ status: 503, json: {}, headers: { "Access-Control-Allow-Origin": origin } });
+  });
+  await page.goto(origin);
+  await page.getByRole("link", { name: "Open Middle East Eye", exact: true }).click();
+  await page.getByRole("alert").waitFor();
+  assert.deepEqual(siteStarts, [{ site: "middle-east-eye" }]);
   assert.deepEqual(errors, []);
 });
 

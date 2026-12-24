@@ -95,7 +95,7 @@ test("portal navigation, authorized news, debounced YouTube results and embed fa
   await by("button", "News").click();
   assert.equal(await by("link", "Open YouTube").count(), 0);
   await page.getByTitle("Toggle theme").click();
-  assert(await by("button", "Open Middle East Eye").isDisabled());
+  assert.equal(await by("link", "Open Middle East Eye").getAttribute("href"), "/browse/middle-east-eye");
   assert.equal(page.context().pages().length, 1);
   await page.goto("https://hub.test/news/middle-east-eye");
   await by("button", "Load more").click();

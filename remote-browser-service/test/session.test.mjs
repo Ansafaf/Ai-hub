@@ -48,8 +48,11 @@ test("private networks, control injection and unapproved destinations are blocke
     { type: "key", key: "Control+L" },
     { type: "resize", width: 99999, height: 600 },
     { type: "click", x: -1, y: 0 },
+    { type: "search", query: "a".repeat(121) },
+    { type: "search", query: "bad\nquery" },
   ])
     assert.equal(parseCommand(JSON.stringify(value)), null);
+  assert.deepEqual(parseCommand(JSON.stringify({ type: "search", query: "  sample  " })), { type: "search", query: "sample" });
 });
 
 async function running(t) {
@@ -99,7 +102,7 @@ test(
     );
     for (const body of [
       { site: "youtube" },
-      { site: "middle-east-eye" },
+      { site: "unapproved" },
       { site: "demo", url: "http://localhost" },
     ])
       assert.equal((await call("/sessions", "POST", "", body)).status, 400);
@@ -186,6 +189,18 @@ test(
     assert(other.browser.isConnected());
   },
 );
+
+test("Middle East Eye accepts only the registered site and refuses unverified proxy routing", async (t) => {
+  const { call, sessions } = await running(t);
+  const calls = [];
+  sessions.create = async (...args) => { calls.push(args); return null; };
+  assert.equal((await call("/sessions", "POST", "", { site: "middle-east-eye" })).status, 503);
+  assert.deepEqual(calls, [[false, "middle-east-eye"]]);
+  const response = await call("/sessions", "POST", "", { site: "middle-east-eye", proxy: "singapore" });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).code, "proxy_site_unsupported");
+  assert.equal(calls.length, 1);
+});
 
 test("heartbeats remain available with a full control queue", { timeout: 15000 }, async (t) => {
   const { create, connect, sessions } = await running(t);

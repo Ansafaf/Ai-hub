@@ -5,6 +5,7 @@ import { launchBrowser, type Remote } from "./browser.js";
 import { parseCommand } from "../types/protocol.js";
 
 interface Session {
+  site: "demo" | "middle-east-eye";
   id: string;
   token: string;
   remote: Remote;
@@ -19,17 +20,18 @@ export class Sessions {
   private active = 0;
   private stopped = false;
 
-  async create(singapore = false) {
+  async create(singapore = false, site: "demo" | "middle-east-eye" = "demo") {
     if (this.stopped || this.active >= settings.maxSessions) return null;
     this.active++;
     try {
-      const remote = await launchBrowser(singapore);
+      const remote = await launchBrowser(singapore, site);
       if (this.stopped) {
         await remote.browser.close();
         this.active--;
         return null;
       }
       const session: Session = {
+        site,
         id: randomUUID(),
         token: randomBytes(32).toString("base64url"),
         remote,
@@ -136,7 +138,7 @@ export class Sessions {
     let pending = Promise.resolve();
     const capture = async () => {
       if (stopped || socket.readyState !== WebSocket.OPEN) return;
-      if (socket.bufferedAmount < 256_000 && Date.now() <= dirtyUntil) {
+      if (socket.bufferedAmount < 256_000 && (remote.continuous || Date.now() <= dirtyUntil)) {
         try {
           const state = JSON.stringify(await remote.state());
           const frame = await remote.page.screenshot({ type: "jpeg", quality: 72, timeout: 4000 });
@@ -157,7 +159,7 @@ export class Sessions {
       if (!stopped)
         timer = setTimeout(() => {
           pending = pending.then(capture);
-        }, 140);
+        }, remote.continuous ? 500 : 140);
     };
     pending = capture();
     let queued = 0;

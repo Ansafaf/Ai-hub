@@ -1,5 +1,4 @@
 import type { RequestHandler } from "express";
-import { sites } from "../config/settings.js";
 import { rateLimit } from "../middleware/access.js";
 import { publicAddress } from "../services/network.js";
 import type { Sessions } from "../services/sessions.js";
@@ -12,16 +11,17 @@ export function controllers(sessions: Sessions) {
     if (!starts(req.ip ?? "unknown")) return res.set("Retry-After", "60").sendStatus(429);
     if (
       !req.body ||
-      req.body.site !== "demo" ||
-      !sites.demo.enabled ||
+      !["demo", "middle-east-eye"].includes(req.body.site) ||
       (req.body.proxy !== undefined && req.body.proxy !== "singapore") ||
       Object.keys(req.body).some((key) => key !== "site" && key !== "proxy") ||
       Object.keys(req.query).length
     )
       return res.sendStatus(400);
+    if (req.body.site === "middle-east-eye" && req.body.proxy === "singapore")
+      return res.status(400).json({ code: "proxy_site_unsupported" });
     try {
       console.info("Browser session launch requested");
-      const session = await sessions.create(req.body.proxy === "singapore");
+      const session = await sessions.create(req.body.proxy === "singapore", req.body.site);
       if (!session) {
         console.warn("Browser session launch refused: capacity reached or service stopping");
         return res.status(503).json({ message: "All browser slots are busy. Try again shortly." });
@@ -64,7 +64,7 @@ export function controllers(sessions: Sessions) {
     }
     res.json({
       sessionId: session.id,
-      site: "demo",
+      site: session.site,
       connected: Boolean(session.socket),
       proxy: session.remote.exit,
       expiresAt: session.expires,

@@ -3,6 +3,7 @@ export type Command =
   | { type: "scroll"; delta: number }
   | { type: "key"; key: string }
   | { type: "resize"; width: number; height: number }
+  | { type: "search"; query: string }
   | { type: "back" | "forward" | "refresh" | "ping" | "close" };
 
 const keys = new Set([
@@ -32,7 +33,7 @@ export function parseCommand(text: string): Command | null {
     return null;
   }
   if (!value || typeof value !== "object") return null;
-  const { type, x, y, delta, key, width, height } = value as Record<string, unknown>;
+  const { type, x, y, delta, key, width, height, query } = value as Record<string, unknown>;
   switch (type) {
     case "click":
       return bounded(x, 1) && bounded(y, 1) ? { type, x, y } : null;
@@ -50,6 +51,10 @@ export function parseCommand(text: string): Command | null {
         width >= 320 &&
         height >= 240
         ? { type, width, height }
+        : null;
+    case "search":
+      return typeof query === "string" && query.trim().length > 0 && query.length <= 120 && !/[\p{C}]/u.test(query)
+        ? { type, query: query.trim() }
         : null;
     case "back":
     case "forward":

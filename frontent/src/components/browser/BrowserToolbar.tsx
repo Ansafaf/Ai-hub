@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, Maximize, Minimize, RotateCw, X } from "lucide-react";
 import type { Control } from "../../hooks/useRemoteBrowser";
+import { useState } from "react";
 
 interface Props {
   canBack: boolean;
@@ -9,6 +10,7 @@ interface Props {
   toggle: () => void;
   send: (cmd: Control) => void;
   close: () => void;
+  search?: boolean;
 }
 
 export default function BrowserToolbar({
@@ -19,7 +21,9 @@ export default function BrowserToolbar({
   toggle,
   send,
   close,
+  search = false,
 }: Props) {
+  const [query, setQuery] = useState("");
   return (
     <div className="flex items-center flex-wrap gap-1 border-b border-line bg-side px-2 py-2 text-sm">
       <button
@@ -44,6 +48,16 @@ export default function BrowserToolbar({
         <RotateCw />
       </button>
       <span className="hidden sm:block truncate text-muted mx-3">{title}</span>
+      {search && (
+        <form className="flex gap-1 items-center" onSubmit={(event) => {
+          event.preventDefault();
+          const value = query.trim();
+          if (value) send({ type: "search", query: value });
+        }}>
+          <input aria-label="Search Middle East Eye" className="min-w-0 w-36 px-2 py-1 bg-surface rounded" maxLength={120} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <button type="submit" className="secondary compact">Search</button>
+        </form>
+      )}
       <button
         className="ml-auto"
         aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}

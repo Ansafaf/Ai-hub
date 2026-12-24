@@ -6,11 +6,13 @@ export default function BrowserLoadingScreen({
   error,
   start,
   close,
+  site = "demo",
 }: {
   phase: Phase;
   error: string;
   start: () => void;
   close: () => void;
+  site?: "demo" | "middle-east-eye";
 }) {
   const busy = phase === "starting";
   return (
@@ -26,13 +28,15 @@ export default function BrowserLoadingScreen({
               ? "Session ended"
               : error
                 ? "Connection failed"
-                : "Explore the test site"}
+                : site === "demo" ? "Explore the test site" : "Open Middle East Eye"}
         </h2>
         <p className="text-sm text-muted leading-relaxed mb-6" role={error ? "alert" : undefined}>
           {error ||
             (busy
               ? "Creating your private browser session."
-              : "Use your mouse and keyboard to try a two-page site running in an isolated server browser. Enter sample text only.")}
+              : site === "demo"
+                ? "Use your mouse and keyboard to try a two-page site running in an isolated server browser. Enter sample text only."
+                : "Open the website in an isolated browser session.")}
         </p>
         <button className={busy ? "secondary" : "primary"} onClick={busy ? close : start}>
           {busy ? "Cancel" : error ? "Try again" : "Start session"}
