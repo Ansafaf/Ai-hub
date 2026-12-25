@@ -34,7 +34,7 @@ export default function ToolCard({ tool: t, status }: { tool: Tool; status?: Ser
         ))}
       </div>
       <div className="flex items-center justify-between gap-2 flex-wrap border-t border-line pt-4 mt-1 text-xs">
-        <Availability status={status} website={t.kind === "website"} disabled={!t.path} />
+        <Availability status={t.kind === "website" ? undefined : status} website={t.kind === "website"} disabled={!t.path} />
         {!t.path ? (
           <button disabled className="flex items-center gap-2 text-muted bg-surface">
             <LockKeyhole size={15} />

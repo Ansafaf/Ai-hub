@@ -5,11 +5,11 @@ export default function Availability({ status, website = false, disabled = false
   website?: boolean;
   disabled?: boolean;
 }) {
-  if (!disabled && (!status || status.state === "demo" || (website && status.state === "ready")))
+  if (!website && !disabled && (!status || status.state === "demo"))
     return <span className="text-xs text-muted">Status unknown</span>;
-  const label = disabled || (status && ["unavailable", "limited", "unconfigured", "permission"].includes(status.state))
+  const label = disabled || (!website && status && ["unavailable", "limited", "unconfigured", "permission"].includes(status.state))
     ? "Unavailable"
-    : status?.state === "ready" && !website
+    : website || status?.state === "ready"
       ? "Configured"
       : "Available";
   const color = label === "Configured"

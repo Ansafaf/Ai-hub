@@ -83,8 +83,9 @@ export default function ServerStatusPage({
       </section>
       <h2 className="text-2xl font-semibold mt-10 mb-2">Service availability</h2>
       <p className="text-sm text-muted mb-5">
-        Configured services have no recent result. Refresh reads the last backend responses without
-        sending a chat message or running a search. Playback depends on your browser and region.
+        Configured websites have an enabled route, but their availability has not been verified.
+        For other services, refresh reads the last backend responses without sending a chat message
+        or running a search. Playback depends on your browser and region.
       </p>
       {services.error && (
         <p role="alert" className="mb-4">
@@ -95,11 +96,11 @@ export default function ServerStatusPage({
         {tools
           .filter((tool) => tool.kind === "website" || (tool.kind === "chat" && tool.path))
           .map((tool) => {
-            const status = services.data?.[tool.id];
+            const status = tool.kind === "website" ? undefined : services.data?.[tool.id];
             return (
               <div key={tool.id} className="panel">
                 <h3 className="font-semibold mb-3">{tool.name}</h3>
-                {services.loading ? "Checking…" : <Availability status={status} website={tool.kind === "website"} disabled={!tool.path} />}
+                {services.loading && tool.kind !== "website" ? "Checking…" : <Availability status={status} website={tool.kind === "website"} disabled={!tool.path} />}
                 {tool.kind !== "website" && status?.route && (
                   <p className="text-sm text-muted mt-2">
                     {status.route === "direct"
