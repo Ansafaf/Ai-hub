@@ -34,13 +34,7 @@ export default function ToolCard({ tool: t, status }: { tool: Tool; status?: Ser
         ))}
       </div>
       <div className="flex items-center justify-between gap-2 flex-wrap border-t border-line pt-4 mt-1 text-xs">
-        {!t.path ? (
-          <span className="text-muted">{t.kind === "website" ? "Disabled" : "Coming Soon"}</span>
-        ) : t.path.startsWith("/browse/") ? (
-          <span className="text-muted">Remote browser</span>
-        ) : (
-          <Availability status={status} />
-        )}
+        <Availability status={status} website={t.kind === "website"} disabled={!t.path} />
         {!t.path ? (
           <button disabled className="flex items-center gap-2 text-muted bg-surface">
             <LockKeyhole size={15} />

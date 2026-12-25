@@ -99,8 +99,8 @@ export default function ServerStatusPage({
             return (
               <div key={tool.id} className="panel">
                 <h3 className="font-semibold mb-3">{tool.name}</h3>
-                {services.loading ? "Checking…" : <Availability status={status} />}
-                {status?.route && (
+                {services.loading ? "Checking…" : <Availability status={status} website={tool.kind === "website"} disabled={!tool.path} />}
+                {tool.kind !== "website" && status?.route && (
                   <p className="text-sm text-muted mt-2">
                     {status.route === "direct"
                       ? "Direct server connection"
