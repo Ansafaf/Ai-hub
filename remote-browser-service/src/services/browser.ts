@@ -4,6 +4,7 @@ import { settings, sites } from "../config/settings.js";
 import { home, protectPage, type Measurement } from "./demo.js";
 import { resolverRules } from "./network.js";
 import { proxyOptions, ProxyFailure, verifyExit } from "./singapore.js";
+import { trackWebsite } from "./websiteStatus.js";
 
 export async function launchBrowser(singapore = false, site: "demo" | "middle-east-eye" = "demo") {
   const external = site === "middle-east-eye";
@@ -66,7 +67,14 @@ export async function launchBrowser(singapore = false, site: "demo" | "middle-ea
         measurement = value;
       });
     }
-    await page.goto(external ? target : home, { waitUntil: "domcontentloaded" });
+    const websiteStatus = external ? trackWebsite(page, site) : undefined;
+    try {
+      await page.goto(external ? target : home, { waitUntil: "domcontentloaded" });
+    } catch (error) {
+      if (!external || page.isClosed()) throw error;
+      if (error instanceof Error && error.name === "TimeoutError") websiteStatus?.timeout();
+      else if (!websiteStatus?.current()) throw error;
+    }
     async function state() {
       const { currentIndex, entries } = await cdp.send("Page.getNavigationHistory");
       return {
@@ -80,7 +88,7 @@ export async function launchBrowser(singapore = false, site: "demo" | "middle-ea
     }
     async function input(cmd: Command) {
       const size = page.viewportSize()!;
-      switch (cmd.type) {
+      try { switch (cmd.type) {
         case "resize": {
           const { width, height } = cmd;
           await page.setViewportSize({ width, height });
@@ -129,9 +137,12 @@ export async function launchBrowser(singapore = false, site: "demo" | "middle-ea
         case "refresh":
           await page.reload();
           break;
+      } } catch (error) {
+        if (external && error instanceof Error && error.name === "TimeoutError" && ["search", "back", "forward", "refresh"].includes(cmd.type)) websiteStatus?.timeout();
+        throw error;
       }
     }
-    return { browser, page, state, input, exit, recheck, continuous: external };
+    return { browser, page, state, input, exit, recheck, continuous: external, websiteStatus };
   } catch (error) {
     await browser.close();
     throw error;

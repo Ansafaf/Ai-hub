@@ -41,6 +41,9 @@ export function controllers(sessions: Sessions) {
         console.warn("Browser session launch failed:", error.code);
         return res.status(error.code === "proxy_limited" ? 429 : 503).json({ code: error.code });
       }
+      if (req.body.site !== "demo" && typeof error === "object" && error !== null && "code" in error && ["ENOTFOUND", "EAI_AGAIN"].includes(String(error.code))) {
+        return res.status(503).json({ message: "Website could not be reached.", websiteStatus: { type: "website-status", websiteId: req.body.site, status: "unavailable", timestamp: Date.now() } });
+      }
       const message = error instanceof Error ? error.message : "";
       const category = /executable doesn't exist/i.test(message)
         ? "Chromium executable missing"

@@ -27,7 +27,7 @@ const origin =
   import.meta.env.VITE_BROWSER_URL || (import.meta.env.DEV ? "http://127.0.0.1:4100" : "");
 const base = origin.replace(/\/+$/, "") + "/api/browser/sessions";
 
-export function useRemoteBrowser() {
+export function useRemoteBrowser(onWebsiteStatus: (websiteId: string, status: "available" | "unavailable") => void) {
   const [enabled, setEnabled] = useState(false);
   const [exit, setExit] = useState<Exit | null>(null);
   const [events, setEvents] = useState<string[]>([]);
@@ -79,6 +79,17 @@ export function useRemoteBrowser() {
     let attempt = 0;
     let lastPing = 0;
     let hasFrame = false;
+    const site = selectedSite.current;
+    let lastWebsiteTimestamp = 0;
+    const receiveWebsiteStatus = (value: unknown) => {
+      if (abort.signal.aborted || !value || typeof value !== "object") return;
+      const event = value as Record<string, unknown>;
+      if (event.type !== "website-status" || event.websiteId !== site || site === "demo" ||
+          (event.status !== "available" && event.status !== "unavailable") ||
+          typeof event.timestamp !== "number" || !Number.isFinite(event.timestamp) || event.timestamp <= lastWebsiteTimestamp) return;
+      lastWebsiteTimestamp = event.timestamp;
+      onWebsiteStatus(site, event.status);
+    };
     const deadline = window.setTimeout(() => fail("The remote browser took too long to start."), 30000);
     const clearConnectionTimers = () => {
       window.clearInterval(heartbeat);
@@ -194,6 +205,7 @@ export function useRemoteBrowser() {
           return;
         }
         const message = JSON.parse(event.data);
+        if (message.type === "website-status") receiveWebsiteStatus(message);
         if (message.type === "proxy" && proxied && message.exit?.ip) {
           setExit(message.exit);
           record("Singapore verified by IPinfo · " + message.exit.ip + " · " + message.exit.elapsed + " ms");
@@ -230,6 +242,7 @@ export function useRemoteBrowser() {
       if (!response.ok) {
         record(`Session request failed (HTTP ${response.status})`);
         const details = await response.json().catch(() => null);
+        receiveWebsiteStatus(details?.websiteStatus);
         if (details?.code === "proxy_site_unsupported") return fail("Singapore proxy mode is not available for this website. Switch to direct mode and retry.");
         if (details?.code === "proxy_config") return fail("Singapore proxy settings are missing or invalid on the browser server.");
         if (details?.code === "proxy_limited") return fail("IP verification is rate limited. Try again later.");

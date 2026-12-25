@@ -86,6 +86,7 @@ export class Sessions {
     session.expires = null;
     const { remote } = session;
     let stopped = false;
+    let unsubscribeStatus: (() => void) | undefined;
     let timer: NodeJS.Timeout;
     let verification: NodeJS.Timeout | undefined;
     let lastPong = Date.now();
@@ -100,6 +101,7 @@ export class Sessions {
       clearTimeout(timer);
       clearTimeout(verification);
       clearInterval(heartbeat);
+      unsubscribeStatus?.();
       if (session.socket === socket) {
         session.socket = undefined;
         if (this.sessions.has(session.id)) session.expires = Date.now() + settings.reconnectGraceMs;
@@ -133,6 +135,9 @@ export class Sessions {
     const send = (value: unknown) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(value));
     };
+    unsubscribeStatus = remote.websiteStatus?.subscribe(send);
+    const currentStatus = remote.websiteStatus?.current();
+    if (currentStatus) send(currentStatus);
     function reportExit() {
       if (stopped || !remote.exit) return;
       send({ type: "proxy", exit: remote.exit });

@@ -12,6 +12,7 @@ import Navbar from "./components/common/Navbar";
 import SettingsModal from "./components/SettingsModal";
 import { useServerStatus, type Server } from "./hooks/useServerStatus";
 import { useRemoteBrowser, type RemoteBrowser } from "./hooks/useRemoteBrowser";
+import { useWebsiteStatus } from "./hooks/useWebsiteStatus";
 import { useTheme } from "./hooks/useTheme";
 import { save } from "./utils/storage";
 import { tools } from "./data/aiTools";
@@ -28,7 +29,8 @@ const RemoteBrowserPage = lazy(() => import("./pages/RemoteBrowserPage"));
 function Portal() {
   const theme = useTheme();
   const server = useServerStatus();
-  const browser = useRemoteBrowser();
+  const websites = useWebsiteStatus();
+  const browser = useRemoteBrowser(websites.update);
   const [open, set] = useState(false);
   const { pathname, hash, key } = useLocation();
   const immersive = pathname === "/browse/middle-east-eye";
@@ -61,7 +63,7 @@ function Portal() {
         settings={() => set(true)}
       />}
       <Suspense fallback={<p role="status" className="py-12 text-center text-muted">Loading…</p>}>
-        <Outlet context={{ ...server, browser }} />
+        <Outlet context={{ ...server, browser, websites: websites.statuses }} />
       </Suspense>
       {open && (
         <SettingsModal

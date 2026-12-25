@@ -1,15 +1,16 @@
 import type { ServiceStatus } from "../../hooks/useResource";
 
-export default function Availability({ status, website = false, disabled = false }: {
+export default function Availability({ status, website = false, disabled = false, websiteStatus }: {
   status?: ServiceStatus;
   website?: boolean;
   disabled?: boolean;
+  websiteStatus?: "available" | "unavailable";
 }) {
   if (!website && !disabled && (!status || status.state === "demo"))
     return <span className="text-xs text-muted">Status unknown</span>;
-  const label = disabled || (!website && status && ["unavailable", "limited", "unconfigured", "permission"].includes(status.state))
+  const label = disabled || (website && websiteStatus === "unavailable") || (!website && status && ["unavailable", "limited", "unconfigured", "permission"].includes(status.state))
     ? "Unavailable"
-    : website || status?.state === "ready"
+    : (website && websiteStatus !== "available") || status?.state === "ready"
       ? "Configured"
       : "Available";
   const color = label === "Configured"

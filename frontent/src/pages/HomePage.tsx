@@ -4,8 +4,11 @@ import { useServices } from "../hooks/useResource";
 import { categories, tools } from "../data/aiTools";
 import HeroSection from "../components/home/HeroSection";
 import ToolCard from "../components/home/ToolCard";
+import { useOutletContext } from "react-router-dom";
+import type { WebsiteStatuses } from "../hooks/useWebsiteStatus";
 export default function HomePage() {
   const services = useServices();
+  const { websites } = useOutletContext<{ websites: WebsiteStatuses }>();
   const [query, search] = useState("");
   const [category, select] = useState<(typeof categories)[number]>("All");
   const results = tools.filter(
@@ -53,7 +56,7 @@ export default function HomePage() {
         </div>
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {results.map((tool) => (
-            <ToolCard key={tool.id} tool={tool} status={services.data?.[tool.id]} />
+            <ToolCard key={tool.id} tool={tool} status={services.data?.[tool.id]} websiteStatus={websites[tool.id]?.status} />
           ))}
         </div>
         {!results.length && (

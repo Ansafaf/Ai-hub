@@ -5,6 +5,8 @@ import Availability from "../components/common/Availability";
 import { tools } from "../data/aiTools";
 import { useServices } from "../hooks/useResource";
 import ServerIndicator from "../components/common/ServerIndicator";
+import { useOutletContext } from "react-router-dom";
+import type { WebsiteStatuses } from "../hooks/useWebsiteStatus";
 
 function detail(value?: string) {
   return typeof value === "string" ? value.trim() || "N/A" : "N/A";
@@ -16,6 +18,7 @@ export default function ServerStatusPage({
   browser,
 }: Server & { browser: RemoteBrowser }) {
   const services = useServices();
+  const { websites } = useOutletContext<{ websites: WebsiteStatuses }>();
   const { proxy, phase } = browser;
   const verified = phase === "connected" && proxy.enabled && proxy.exit;
   const { info, latency, time, locationError } = state;
@@ -100,7 +103,7 @@ export default function ServerStatusPage({
             return (
               <div key={tool.id} className="panel">
                 <h3 className="font-semibold mb-3">{tool.name}</h3>
-                {services.loading && tool.kind !== "website" ? "Checking…" : <Availability status={status} website={tool.kind === "website"} disabled={!tool.path} />}
+                {services.loading && tool.kind !== "website" ? "Checking…" : <Availability status={status} website={tool.kind === "website"} disabled={!tool.path} websiteStatus={websites[tool.id]?.status} />}
                 {tool.kind !== "website" && status?.route && (
                   <p className="text-sm text-muted mt-2">
                     {status.route === "direct"
